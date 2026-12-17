@@ -14,26 +14,12 @@ from __future__ import annotations
 import collections
 from datetime import date
 
-from .. import config, judgment, registry, store, tables
-
-SUBST_MEANING = {
-    5: "全球唯一来源，替代以年计且有实质技术断层",
-    4: "替代需 2 年以上，伴随良率或产能实质损失",
-    3: "替代需 6–24 个月，路径明确但成本高",
-    2: "多供应商并存，切换 3–6 个月",
-    1: "商品化，可随时替换",
-}
-
-RELATION_MEANING = {
-    "requires": "物理必需：缺此能力则下游能力无法实现",
-    "enables": "使能：提升性能/良率/成本，缺失不构成硬约束",
-    "substitutes": "可替代：与目标能力功能等价",
-}
+from .. import judgment, registry, store, tables
 
 
-def _bucket(e: dict) -> tuple[str, str]:
+def _bucket(e: dict, buckets: dict) -> tuple[str, str]:
     ev = e["evidence"]
-    if ev in config.SHADOW_EVIDENCE:
+    if ev in set(buckets["shadow_evidence"]):
         return "leak", f"证据 {ev} 不应出现在核心边表"
     if e["last_verified"]:
         return "core", f"证据 {ev} 且已核验"
@@ -59,12 +45,23 @@ def _check_expiry(tag: str, row: dict, warns: list[str]) -> None:
         warns.append(f"{tag} 核验已于 {vb} 过期，需重新核验")
 
 
-def _check_l2(data: dict, errors: list[str], warns: list[str]) -> None:
+def _at_or_above(value: str, threshold: int) -> bool:
+    try:
+        return int(value) >= int(threshold)
+    except (TypeError, ValueError):
+        return False
+
+
+def _check_l2(data: dict, errors: list[str], warns: list[str], buckets: dict) -> None:
+    shadow_evidence = set(buckets["shadow_evidence"])
+    shadow_label = "/".join(buckets["shadow_evidence"])
+    non_flow = set(buckets["non_flow_types"])
+    sp_threshold = buckets["single_point_threshold"]
     logged = {r["edge_id"] for r in data["status_log"]}
     for e in data["edges"]:
         tag = f"[edges:{e['id']}]"
-        if e["evidence"] in config.SHADOW_EVIDENCE:
-            errors.append(f"{tag} D/E 级证据出现在核心边表（证据泄漏）")
+        if e["evidence"] in shadow_evidence:
+            errors.append(f"{tag} {e['evidence']} 级证据属于影子分桶（{shadow_label}），不得出现在核心边表")
         if e["src"] == e["dst"]:
             errors.append(f"{tag} 自环")
         if e["strength"] and not e["strength_basis"]:
@@ -88,18 +85,18 @@ def _check_l2(data: dict, errors: list[str], warns: list[str]) -> None:
                 f"状态变化必须走状态观测（status_log 追加一条，带 trigger 与 source_url），"
                 f"不得直接改结构表的 status 列"
             )
-        # compat/capital 不是供给关系，给它们打高不可替代性会污染单点清单
-        if e["type"] in config.NON_FLOW_TYPES and e["subst_level"] in ("4", "5"):
+        # 非流关系（领域包 buckets.non_flow_types）打高不可替代性会污染单点清单
+        if e["type"] in non_flow and _at_or_above(e["subst_level"], sp_threshold):
             errors.append(
                 f"{tag} {e['type']} 边不可替代性 {e['subst_level']} 无意义："
-                f"适配与股权都不构成供给依赖，会污染单点判定"
+                f"该类型不构成供给依赖（non_flow_types），会污染单点判定"
             )
         _check_expiry(tag, e, warns)
 
     for s in data["shadow_edges"]:
         tag = f"[shadow:{s['id']}]"
-        if s["evidence"] not in config.SHADOW_EVIDENCE:
-            errors.append(f"{tag} 影子边证据必须为 D/E，实际 {s['evidence']}")
+        if s["evidence"] not in shadow_evidence:
+            errors.append(f"{tag} 影子边证据必须属于 {shadow_label}，实际 {s['evidence']}")
         if s["status"] == "promoted" and not s["promoted_to"]:
             errors.append(f"{tag} status=promoted 但 promoted_to 为空")
         if s["src"] == s["dst"]:
@@ -121,7 +118,11 @@ def _check_l2(data: dict, errors: list[str], warns: list[str]) -> None:
             warns.append(f"{tag} dual_source_ratio 无口径说明")
 
 
-def _check_l0(data: dict, errors: list[str], warns: list[str]) -> None:
+def _check_l0(data: dict, errors: list[str], warns: list[str], buckets: dict) -> None:
+    shadow_evidence = set(buckets["shadow_evidence"])
+    soft_relations = set(buckets["soft_relations"])
+    sole_roles = set(buckets["sole_roles"])
+    sp_threshold = buckets["single_point_threshold"]
     holders = collections.defaultdict(list)
     for h in data["capability_holders"]:
         holders[h["capability_id"]].append(h)
@@ -140,16 +141,15 @@ def _check_l0(data: dict, errors: list[str], warns: list[str]) -> None:
 
     for e in data["capability_edges"]:
         tag = f"[capability_edges:{e['id']}]"
-        if e["evidence"] in config.SHADOW_EVIDENCE:
-            errors.append(f"{tag} D/E 级证据出现在核心边表（证据泄漏）")
+        if e["evidence"] in shadow_evidence:
+            errors.append(f"{tag} {e['evidence']} 级证据属于影子分桶，不得出现在核心边表")
         if e["src"] == e["dst"]:
             errors.append(f"{tag} 自环")
-        # enables 与 compat 同理：缺失不构成硬约束，标高不可替代性会污染单点判定
-        if e["relation"] == "enables" and e["subst_level"] in ("4", "5"):
-            errors.append(f"{tag} relation=enables 不可替代性 {e['subst_level']} 无意义："
-                           f"使能不是必需依赖，会污染单点判定")
-        if e["relation"] == "substitutes" and e["subst_level"] in ("4", "5"):
-            errors.append(f"{tag} relation=substitutes 与不可替代性 {e['subst_level']} 自相矛盾")
+        # 软关系（enables/substitutes 等由领域包声明）缺失不构成硬约束，
+        # 标不可替代性会污染单点判定。
+        if e["relation"] in soft_relations and _at_or_above(e["subst_level"], sp_threshold):
+            errors.append(f"{tag} relation={e['relation']} 不可替代性 {e['subst_level']} 无意义："
+                           f"该关系不是硬依赖，会污染单点判定")
         for alt in tables._split_multi(e["alt_capabilities"]):
             if alt in (e["src"], e["dst"]):
                 errors.append(f"{tag} alt_capabilities 引用了本边端点 '{alt}'")
@@ -165,18 +165,20 @@ def _check_l0(data: dict, errors: list[str], warns: list[str]) -> None:
 
     for h in data["capability_holders"]:
         tag = f"[capability_holders:{h['id']}]"
-        if h["evidence"] in config.SHADOW_EVIDENCE:
-            errors.append(f"{tag} D/E 级证据出现在核心边表（证据泄漏）")
+        if h["evidence"] in shadow_evidence:
+            errors.append(f"{tag} {h['evidence']} 级证据属于影子分桶，不得出现在核心边表")
         if h["share"] and not h["share_basis"]:
             errors.append(f"{tag} 有 share 但无 share_basis，口径不可追溯")
-        if h["role"] == "sole" and sum(1 for x in holders[h["capability_id"]] if x["role"] == "sole") > 1:
-            errors.append(f"{tag} 同一能力登记了多个 sole 持有者")
+        if h["role"] in sole_roles and sum(
+                1 for x in holders[h["capability_id"]] if x["role"] in sole_roles) > 1:
+            errors.append(f"{tag} 同一能力登记了多个唯一来源角色（{sorted(sole_roles)}）的持有者")
         if h["last_verified"] and not h["note"]:
             warns.append(f"{tag} 已核验但 note 无证据原文摘录")
         _check_expiry(tag, h, warns)
 
 
-def _check_l3(data: dict, errors: list[str], warns: list[str]) -> None:
+def _check_l3(data: dict, errors: list[str], warns: list[str], buckets: dict) -> None:
+    shadow_evidence = set(buckets["shadow_evidence"])
     valid = {
         "capability": {c["id"] for c in data["capabilities"]},
         "node": {n["id"] for n in data["nodes"]},
@@ -188,8 +190,8 @@ def _check_l3(data: dict, errors: list[str], warns: list[str]) -> None:
             errors.append(f"{tag} target_id '{v['target_id']}' 不是有效的 {v['target_type']} id")
         if not _iso(v["date"]):
             errors.append(f"{tag} date='{v['date']}' 不是 ISO 日期（YYYY-MM-DD）")
-        if v["evidence"] in config.SHADOW_EVIDENCE and not v["source_url"]:
-            errors.append(f"{tag} D/E 级观测必须给出 source_url，否则无法复核")
+        if v["evidence"] in shadow_evidence and not v["source_url"]:
+            errors.append(f"{tag} 影子分桶证据的观测必须给出 source_url，否则无法复核")
         if not v["unit"]:
             warns.append(f"{tag} 未写 unit，数值口径不明")
         # 口径（在数什么）没登记，这个数就与同目标的其它数字不可比：
@@ -233,12 +235,14 @@ def _check_derivations(data: dict, errors: list[str], warns: list[str]) -> None:
 
 def run(ctx) -> dict:
     data = {n: ctx.table(n) for n in tables.TABLES}
+    F = tables.framework()
+    B = F["buckets"]
     errors, warns = tables.validate(data)
     edges, shadow = data["edges"], data["shadow_edges"]
 
-    _check_l2(data, errors, warns)
-    _check_l0(data, errors, warns)
-    _check_l3(data, errors, warns)
+    _check_l2(data, errors, warns, B)
+    _check_l0(data, errors, warns, B)
+    _check_l3(data, errors, warns, B)
     _check_derivations(data, errors, warns)
     review_summary = judgment.projection(data)["summary"]
     if review_summary["debt"]:
@@ -249,19 +253,19 @@ def run(ctx) -> dict:
             + "，仅警告不拦写）"
         )
 
-    buckets = [("company", e, *_bucket(e)) for e in edges]
-    buckets += [("capability", e, *_bucket(e)) for e in data["capability_edges"]]
-    counts = collections.Counter(b for _, _, b, _ in buckets)
+    bucket_rows = [("company", e, *_bucket(e, B)) for e in edges]
+    bucket_rows += [("capability", e, *_bucket(e, B)) for e in data["capability_edges"]]
+    counts = collections.Counter(b for _, _, b, _ in bucket_rows)
 
     tables.write_table("edge_buckets", [
         {"tier": tier, "edge_id": e["id"], "src": e["src"], "dst": e["dst"],
          "item": e["item"], "evidence": e["evidence"], "bucket": b, "reason": r}
-        for tier, e, b, r in buckets
+        for tier, e, b, r in bucket_rows
     ])
 
     connected = {e["src"] for e in edges} | {e["dst"] for e in edges}
     isolated = sorted({n["id"] for n in data["nodes"]} - connected)
-    prov = [(tier, e) for tier, e, b, _ in buckets if b == "provisional"]
+    prov = [(tier, e) for tier, e, b, _ in bucket_rows if b == "provisional"]
 
     out = ["# 数据校验报告\n"]
     out.append("## 规模\n")
@@ -282,9 +286,11 @@ def run(ctx) -> dict:
     out.append("## 分桶\n")
     out.append("| 桶 | 数量 | 含义 |")
     out.append("|---|---|---|")
-    out.append(f"| core | {counts['core']} | 证据 A/B/C 且已核验原文，可参与定量分析 |")
-    out.append(f"| provisional | {counts['provisional']} | 证据 A/B/C 但未核验，仅可用于拓扑推断 |")
-    out.append(f"| leak | {counts['leak']} | D/E 级出现在核心边表（必须为 0） |")
+    core_label = "/".join(B["core_evidence"])
+    shadow_label = "/".join(B["shadow_evidence"])
+    out.append(f"| core | {counts['core']} | 证据 {core_label} 且已核验原文，可参与定量分析 |")
+    out.append(f"| provisional | {counts['provisional']} | 证据 {core_label} 但未核验，仅可用于拓扑推断 |")
+    out.append(f"| leak | {counts['leak']} | 证据 {shadow_label} 出现在核心边表（必须为 0） |")
     out.append("")
 
     out.append("## 分布\n")

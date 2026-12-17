@@ -1,7 +1,7 @@
 """席位权限矩阵：内容侧谁能写什么、谁有资格做哪种复核。
 
-原则真源是 docs/COLLAB.md；本模块读取 schema/seats.json，把可执行部分
-提供给 content / desk / 测试消费。其他模块不得另硬编码一份席位权限。
+本模块读取领域包的 seats.json（`config.DOMAIN_DIR`），把可执行部分提供给
+content / desk / 测试消费。其他模块不得另硬编码一份席位权限。
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ class SeatError(Exception):
 
 @lru_cache(maxsize=1)
 def matrix() -> dict:
-    return json.loads((config.SCHEMA / "seats.json").read_text(encoding="utf-8"))
+    return json.loads((config.DOMAIN_DIR / "seats.json").read_text(encoding="utf-8"))
 
 
 def content_seats() -> tuple[str, ...]:

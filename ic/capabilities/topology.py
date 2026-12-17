@@ -11,13 +11,17 @@ import collections
 
 from .. import config, graphops, registry, store, tables
 
-SUBST_MEANING = {
-    5: "全球唯一来源", 4: "替代需 2 年以上且有实质损失",
-    3: "替代需 6–24 个月", 2: "多供应商，切换 3–6 个月", 1: "商品化",
-}
-
 
 def run(ctx) -> dict:
+    F = tables.framework()
+    B = F["buckets"]
+    non_flow = set(B["non_flow_types"])
+    hard_relations = set(B["hard_relations"])
+    soft_relations = set(B["soft_relations"])
+    sp_threshold = B["single_point_threshold"]
+    subst_meaning = {int(k): v for k, v in F["subst_meaning"].items()}
+    edge_type_labels = F.get("enum_labels", {}).get("edge_type", {})
+
     con = store.open_db(config.DB)
     try:
         all_edges = [dict(r) for r in con.execute("SELECT * FROM edge_current")]
@@ -33,11 +37,10 @@ def run(ctx) -> dict:
     layer = {n["id"]: n["layer"] for n in nodes}
     ids = sorted(name)
 
-    # compat（能用）与 capital（投钱）都不是供给依赖，排除出全部拓扑推断
+    # 领域包声明的非流类型（适配/资本等）不是供给依赖，排除出全部拓扑推断
     # （割边、传导、中心性、单点）。
-    edges = [e for e in all_edges if e["type"] not in config.NON_FLOW_TYPES]
-    compat = [e for e in all_edges if e["type"] == "compat"]
-    capital = [e for e in all_edges if e["type"] == "capital"]
+    edges = [e for e in all_edges if e["type"] not in non_flow]
+    non_flow_edges = [e for e in all_edges if e["type"] in non_flow]
 
     g = graphops.build_graph(edges)
     pairs = sorted({(e["src"], e["dst"]) for e in edges})
@@ -46,15 +49,15 @@ def run(ctx) -> dict:
         items[(e["src"], e["dst"])].append(e)
 
     # ---------- 能力依赖 ----------
-    # 只有 requires 构成硬依赖：enables 缺失不构成硬约束、substitutes 是替代关系，
-    # 两者都不参与传导——与公司关系排除 compat 同一道理。
-    cap_edges = [e for e in cap_edges_all if e["relation"] == "requires"]
+    # 只有领域包声明的硬依赖构成传导边；软关系不构成硬约束。
+    cap_edges = [e for e in cap_edges_all if e["relation"] in hard_relations]
     g0 = graphops.build_graph(cap_edges)
     cap_name = {c["id"]: (c["name_zh"] or c["name"]) for c in capabilities}
     cap_ids = sorted(cap_name)
     cap_layer = {c["id"]: c["layer"] for c in capabilities}
     # 能力依赖单点：替代来源登记在 alt_capabilities，不是 alt_suppliers。
-    cap_sp_groups = graphops.single_point_groups(cap_edges, alt_field="alt_capabilities")
+    cap_sp_groups = graphops.single_point_groups(
+        cap_edges, threshold=sp_threshold, alt_field="alt_capabilities")
     # 能力 → 持有它的公司。断供推演要落到公司层，否则只能推出"某能力受影响"，
     # 而读者关心的是"哪家公司受影响"。
     holders_of = collections.defaultdict(list)
@@ -72,7 +75,7 @@ def run(ctx) -> dict:
 
     # 单点按「上游 + 依赖内容」归组：同一上游卖给 N 个客户是 1 个断点、N 个受害者。
     # 按边计数会让客户多的上游自动排到前面，用客户数量冒充关键性。
-    sp_groups = graphops.single_point_groups(edges)
+    sp_groups = graphops.single_point_groups(edges, threshold=sp_threshold)
     sp_rows = [
         {"tier": "company", "group_id": g["group_id"], "src": g["src"], "item": g["item"],
          "subst_level": g["subst_level"], "n_consumers": len(g["consumers"]),
@@ -99,20 +102,24 @@ def run(ctx) -> dict:
             indeg[v] += 1
 
     prov = sum(1 for e in edges if e["bucket"] == "provisional")
+    non_flow_desc = " / ".join(
+        f"{t} {sum(1 for e in non_flow_edges if e['type'] == t)}" for t in sorted(non_flow)
+    ) or "无"
+    hard_desc = "/".join(sorted(hard_relations))
+    soft_desc = "/".join(sorted(soft_relations))
     out = ["# 拓扑分析\n"]
     out.append(f"节点 {len(nodes)}｜参与分析边 {len(edges)}（未核验 {prov}）"
-               f"｜非供给边 compat {len(compat)} / capital {len(capital)}（不参与推断）"
+               f"｜非流关系 {non_flow_desc}（不参与推断）"
                f"｜排除影子边 {len(shadow)}\n")
     out.append("> **口径警告**\n"
                "> 1. 本报告仅反映拓扑，未做规模加权（strength 未填充）。\n"
                "> 2. 「强绑定」用 max-min 路径瓶颈，会把链长误当关键性，**不可用于排序**。\n"
                "> 3. 割边数量是建模完整度的函数：替代供应商未建入图时，几乎所有关系都显得不可替代。\n"
                "> 4. 真单点只看「单点候选」一节，且按**能力**归组，不按边计数。\n"
-               "> 5. compat（能用）与 capital（投钱）都不是供给依赖，已排除出割边、传导、"
-               "中心性与单点判定——否则会算出「某国产 GPU 断供 → 模型公司失联」"
-               "「股东断供 → 被投公司失联」这种不发生物料流动的结论。\n")
+               f"> 5. 领域包声明的非流类型（{'、'.join(sorted(non_flow)) or '无'}）不是供给依赖，"
+               "已排除出割边、传导、中心性与单点判定——否则会把「能用/投钱」算成断供。\n")
 
-    out.append("## 单点候选（subst_level ≥4，按 上游+依赖内容 归组）\n")
+    out.append(f"## 单点候选（subst_level ≥{sp_threshold}，按 上游+依赖内容 归组）\n")
     out.append(f"合计 {len(cands)} 组、{sum(len(g['edge_ids']) for g in cands)} 条边。"
                f"同一上游卖给多个客户是 1 个断点、N 个受害者，按边计数会放大成 N 个单点。\n"
                f"这是待补清单，不是结论——登记 alt_suppliers 后才可定性。\n")
@@ -177,7 +184,7 @@ def run(ctx) -> dict:
     out.append("|---|---|---|")
     cnt = collections.Counter(e["subst_level"] for e in edges)
     for lv in sorted(cnt, reverse=True):
-        out.append(f"| {lv} | {cnt[lv]} | {SUBST_MEANING[lv]} |")
+        out.append(f"| {lv} | {cnt[lv]} | {subst_meaning[int(lv)]} |")
     out.append("")
 
     # ---------- 能力依赖：物理依赖传导 ----------
@@ -188,14 +195,14 @@ def run(ctx) -> dict:
     else:
         cap_prov = sum(1 for e in cap_edges if e["bucket"] == "provisional")
         out.append(f"能力节点 {len(capabilities)}｜硬依赖边 {len(cap_edges)}"
-                   f"（requires；未核验 {cap_prov}）"
-                   f"｜enables/substitutes {len(cap_edges_all) - len(cap_edges)} 条不参与传导。\n")
-        out.append("> 口径：只有 `requires` 参与传导。`enables` 缺失不构成硬约束，"
-                   "`substitutes` 是替代关系——与公司关系排除 compat 同一道理。\n"
+                   f"（{hard_desc}；未核验 {cap_prov}）"
+                   f"｜软关系 {soft_desc} 等 {len(cap_edges_all) - len(cap_edges)} 条不参与传导。\n")
+        out.append(f"> 口径：只有领域包声明的硬关系（{hard_desc}）参与传导；"
+                   f"其余关系（{soft_desc}）缺失不构成硬约束，与公司关系排除非流类型同一道理。\n"
                    "> 时间窗来自 `lead_time_months`（从决策到能力可用的月数），"
                    "缺它只能推方向、推不出时间窗。\n")
 
-        out.append("### 能力依赖单点候选（subst_level ≥4，按 上游能力+依赖内容 归组）\n")
+        out.append(f"### 能力依赖单点候选（subst_level ≥{sp_threshold}，按 上游能力+依赖内容 归组）\n")
         if cap_cands:
             out.append(f"合计 {len(cap_cands)} 组、"
                        f"{sum(len(g['edge_ids']) for g in cap_cands)} 条边。\n"
@@ -241,29 +248,20 @@ def run(ctx) -> dict:
                            f"{m} | {e['subst_level']} |")
             out.append("")
 
-    out.append("## 适配关系（compat，不参与任何拓扑推断）\n")
-    if compat:
-        out.append("模型或软件已适配某芯片/平台。**适配不等于采购**，不构成供给依赖，\n"
-                   "因此不进入割边、传导、中心性与单点判定。\n")
-        out.append("| 芯片/平台方 | 适配方 | 适配内容 | 证据 |")
-        out.append("|---|---|---|---|")
-        for e in sorted(compat, key=lambda x: x["id"]):
-            out.append(f"| {name[e['src']]} | {name[e['dst']]} | {e['item']} | {e['evidence']} |")
-    else:
-        out.append("无。")
-    out.append("")
-
-    out.append("## 资本关系（capital，不参与任何拓扑推断）\n")
-    if capital:
-        out.append("股权/补贴是资金关系，**投钱不等于供货**。把它当供给依赖会算出"
-                   "「股东撤资 → 被投公司断料」，而实际物料来源没有变化。\n")
-        out.append("| 投资方 | 被投方 | 内容 | 证据 |")
-        out.append("|---|---|---|---|")
-        for e in sorted(capital, key=lambda x: x["id"]):
-            out.append(f"| {name[e['src']]} | {name[e['dst']]} | {e['item']} | {e['evidence']} |")
-    else:
-        out.append("无。")
-    out.append("")
+    for typ in sorted(non_flow):
+        group = [e for e in non_flow_edges if e["type"] == typ]
+        label = edge_type_labels.get(typ, typ)
+        out.append(f"## 非流关系（{typ} · {label}，不参与任何拓扑推断）\n")
+        if group:
+            out.append("该类型由领域包声明为非流关系，**不构成供给依赖**，"
+                       "因此不进入割边、传导、中心性与单点判定。\n")
+            out.append("| 上游 | 下游 | 内容 | 证据 |")
+            out.append("|---|---|---|---|")
+            for e in sorted(group, key=lambda x: x["id"]):
+                out.append(f"| {name[e['src']]} | {name[e['dst']]} | {e['item']} | {e['evidence']} |")
+        else:
+            out.append("无。")
+        out.append("")
 
     out.append("## 影子图观察（不参与结论）\n")
     st = collections.Counter(s["status"] for s in shadow)
@@ -279,7 +277,7 @@ def run(ctx) -> dict:
     out.append("")
 
     store.write_text(registry.artifact_path("reports.topology"), "\n".join(out))
-    return {"edges": len(edges), "compat": len(compat), "capital": len(capital),
+    return {"edges": len(edges), "non_flow": len(non_flow_edges),
             "pairs": len(pairs), "bridges": len(bridge),
             "single_point_candidates": len(cands),
             "single_point_edges": sum(len(g["edge_ids"]) for g in cands),

@@ -1,0 +1,339 @@
+{
+  "version": 1,
+  "principle": "工艺能力是慢变量，订单与审批是快信号；快信号只有落在可核验的工艺依赖上才有价值。",
+  "tiers": [
+    {
+      "id": "capability",
+      "name": "工艺能力依赖",
+      "node_semantics": "工艺平台 / 原料 / 产能规格（不是公司）",
+      "edge_semantics": "工艺必需：缺此能力则无法交付",
+      "stability": "3–8 年",
+      "verify_cost": "低（工艺文献、专利、注册资料）",
+      "strategy": "一次核验管多年，重仓",
+      "queue_weight": 900,
+      "tables": [
+        "capabilities",
+        "capability_edges"
+      ]
+    },
+    {
+      "id": "holder",
+      "name": "能力持有",
+      "node_semantics": "哪家公司具备该工艺能力、认证阶段与份额",
+      "edge_semantics": "持有关系",
+      "stability": "季度–年",
+      "verify_cost": "中",
+      "strategy": "定期复验，尤其是唯一来源",
+      "queue_weight": 600,
+      "tables": [
+        "capability_holders"
+      ]
+    },
+    {
+      "id": "company",
+      "name": "商业关系",
+      "node_semantics": "公司",
+      "edge_semantics": "供货、订单、技术合作、许可、股权",
+      "stability": "季度",
+      "verify_cost": "高（审计报告、监管备案）",
+      "strategy": "少量，可被公开信息替代，不重仓",
+      "queue_weight": 50,
+      "tables": [
+        "nodes",
+        "edges",
+        "shadow_edges",
+        "buffers"
+      ]
+    },
+    {
+      "id": "state",
+      "name": "状态观测",
+      "node_semantics": "产能、利用率、交期、在手订单、审批进度、价格",
+      "edge_semantics": "无（只改状态，不改结构）",
+      "stability": "周–月",
+      "verify_cost": "只需采集",
+      "strategy": "增量信息的唯一入口",
+      "queue_weight": 0,
+      "tables": [
+        "status_log",
+        "state_vars"
+      ]
+    },
+    {
+      "id": "self",
+      "name": "推导与自检",
+      "node_semantics": "预测记录、承重假设、复核意见、原件证据链",
+      "edge_semantics": "无",
+      "stability": "随结构评分演进",
+      "verify_cost": "到期回填",
+      "strategy": "让结构可被证伪",
+      "queue_weight": 0,
+      "tables": [
+        "predictions",
+        "assumptions",
+        "reviews",
+        "amendments",
+        "evidence_links"
+      ]
+    },
+    {
+      "id": "fin",
+      "name": "财务",
+      "node_semantics": "公司季度财务",
+      "edge_semantics": "无",
+      "stability": "季度",
+      "verify_cost": "采集（规划中）",
+      "strategy": "交叉验证订单与收入",
+      "queue_weight": 0,
+      "tables": [
+        "fin_quarterly"
+      ]
+    }
+  ],
+  "pipeline": [
+    {
+      "step": 1,
+      "from": "state",
+      "to": "holder/company",
+      "what": "增量信息更新订单、产能与审批状态"
+    },
+    {
+      "step": 2,
+      "from": "holder/company",
+      "to": "capability",
+      "what": "状态沿工艺硬依赖关系传播"
+    },
+    {
+      "step": 3,
+      "from": "capability",
+      "to": "输出",
+      "what": "受影响的工艺能力与公司 + 时间窗 + 置信度"
+    }
+  ],
+  "rules": [
+    "信息层只改状态观测，不改结构。落不到某个状态观测上的消息不收。",
+    "机器只提议，不落库。工艺能力节点是判断资产，由人确认后才写入。",
+    "工艺必需 ≠ 订单兑现。长协、备货、二次供应商都会吸收冲击，推演必须配缓冲参数。",
+    "许可授权与股权投资不是供给流，不参与断供传导、割边与单点判定（buckets.non_flow_types）。",
+    "单点按工艺能力归组：同一上游卖多家客户仍是一个断点。",
+    "证据不成立与关系不存在是两件事：reject 只记录结论，不自动降级到影子图。"
+  ],
+  "priority": {
+    "formula": "分层权重 + 不可替代性 × 80 + 可核验性 + min(下游可达, 3)",
+    "terms": [
+      {
+        "term": "分层权重",
+        "why": "合成样例：工艺能力依赖 900 / 能力持有 600 / 商业关系 50，按稳定性分配核验预算。"
+      },
+      {
+        "term": "不可替代性 × 80",
+        "why": "合成样例把 subst_weight 设为 80，用来验证权重确实来自领域包而不是代码常量。"
+      },
+      {
+        "term": "可核验性",
+        "why": "合成样例：disclosed +50 / semi +20 / opaque +0。"
+      },
+      {
+        "term": "min(下游可达, 3)",
+        "why": "合成样例 reach_cap=3，只做同分 tiebreak。"
+      }
+    ],
+    "verifiability_weight": {
+      "disclosed": 50,
+      "semi": 20,
+      "opaque": 0,
+      "": 0
+    },
+    "role_weight": {
+      "sole": 400,
+      "primary": 250,
+      "secondary": 80,
+      "qualified": 60,
+      "developing": 40
+    },
+    "subst_weight": 80,
+    "reach_cap": 3
+  },
+  "buckets": {
+    "core_evidence": [
+      "A",
+      "B",
+      "C"
+    ],
+    "shadow_evidence": [
+      "D",
+      "E"
+    ],
+    "non_flow_types": [
+      "license",
+      "equity"
+    ],
+    "hard_relations": [
+      "requires"
+    ],
+    "soft_relations": [
+      "enables",
+      "substitutes"
+    ],
+    "sole_roles": [
+      "sole"
+    ],
+    "single_point_threshold": 4
+  },
+  "hints": {
+    "layer_to_kind": {
+      "biotech": "molecule",
+      "api": "process",
+      "cmo": "process",
+      "fill_finish": "capacity",
+      "clinical": "analysis"
+    }
+  },
+  "field_notes": {
+    "state_vars.basis": "这个数在数什么：批次、升、患者例数、订单金额各有口径，不能混算。",
+    "capability_edges.alt_capabilities": "可替代工艺能力尚未登记时，单点清单只是待补清单。",
+    "capability_holders.share": "份额口径未统一前登记的百分比只是噪音。",
+    "edges.alt_suppliers": "替代供应商未登记不等于不存在替代。"
+  },
+  "subst_meaning": {
+    "5": "仅此一家可做，短期无法复制",
+    "4": "替代需 2 年以上或需重新做工艺验证",
+    "3": "替代需 6–24 个月，路径明确但成本高",
+    "2": "多供应商并存，切换 3–6 个月",
+    "1": "标准化服务，可随时切换"
+  },
+  "derived_enums": [
+    "subst_level"
+  ],
+  "enum_labels": {
+    "layer": {
+      "biotech": "生物科技",
+      "api": "原料药",
+      "cmo": "CDMO 外包",
+      "fill_finish": "制剂灌装",
+      "clinical": "临床服务"
+    },
+    "edge_type": {
+      "supply": "供给",
+      "tech": "工艺合作",
+      "license": "许可授权",
+      "equity": "股权关系"
+    },
+    "evidence": {
+      "A": "A 级 · 监管披露原文",
+      "B": "B 级 · 权威数据库",
+      "C": "C 级 · 行业共识",
+      "D": "D 级 · 单一信源",
+      "E": "E 级 · 传闻"
+    },
+    "capability_kind": {
+      "process": "工艺平台",
+      "capacity": "产能",
+      "molecule": "分子/原料",
+      "ip": "知识产权",
+      "analysis": "分析检测"
+    },
+    "relation": {
+      "requires": "工艺必需（缺此无法交付）",
+      "enables": "增效（缺失不构成硬约束）",
+      "substitutes": "可替代（功能等价）"
+    },
+    "holder_role": {
+      "sole": "唯一来源",
+      "primary": "主供",
+      "secondary": "次供",
+      "qualified": "已认证",
+      "developing": "导入中"
+    },
+    "verifiability": {
+      "disclosed": "监管强制披露",
+      "semi": "需交叉推断",
+      "opaque": "无公开披露"
+    },
+    "target_type": {
+      "capability": "工艺能力",
+      "node": "公司",
+      "edge": "关系"
+    },
+    "state_var": {
+      "capacity": "产能",
+      "utilization": "产能利用率",
+      "lead_time": "交付周期",
+      "backlog": "在手订单",
+      "approval": "审批/验证进度",
+      "price": "价格"
+    },
+    "state_basis": {
+      "batches": "批次",
+      "liters": "升",
+      "patients": "患者例数",
+      "orders": "订单金额",
+      "revenue": "收入",
+      "time": "时长"
+    },
+    "tier_basis": {
+      "capability": "工艺能力依赖",
+      "holder": "能力持有",
+      "company": "商业关系",
+      "state": "状态观测"
+    },
+    "confidence": {
+      "high": "高",
+      "medium": "中",
+      "low": "低"
+    },
+    "prediction_status": {
+      "open": "未到期",
+      "hit": "命中",
+      "miss": "落空",
+      "partial": "部分命中",
+      "void": "作废"
+    },
+    "assumption_status": {
+      "standing": "成立",
+      "cracking": "出现裂痕",
+      "broken": "已推翻"
+    },
+    "queue_reason": {
+      "unverified": "未核验",
+      "expired": "复验到期"
+    },
+    "candidate_decision": {
+      "accept": "接受为工艺能力节点",
+      "merge": "并入已有能力",
+      "split": "拆成多个能力",
+      "reject": "拒绝（不是能力）"
+    },
+    "review_tier": {
+      "capability": "工艺能力依赖",
+      "holder": "能力持有",
+      "company": "商业关系"
+    },
+    "review_scope": {
+      "evidence": "一手核对（数字与原文一致）",
+      "technical": "技术判断（工艺可行性与替代周期）",
+      "structural": "结构自洽（冲突、强度与承重）"
+    },
+    "review_verdict": {
+      "uphold": "维持原结论",
+      "challenge": "质疑原结论",
+      "insufficient": "证据不足以判断"
+    },
+    "listed": {
+      "Y": "上市",
+      "N": "非上市"
+    },
+    "status": {
+      "normal": "正常",
+      "tight": "偏紧",
+      "constrained": "受限",
+      "disrupted": "中断"
+    },
+    "shadow_status": {
+      "watch": "观察",
+      "corroborated": "已佐证",
+      "refuted": "已被否认",
+      "promoted": "已升级"
+    }
+  }
+}

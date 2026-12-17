@@ -52,7 +52,7 @@ make sandbox-list           # 查看活跃沙盒与端口
 ```
 ic/                 核心代码：config / store / tables / registry / runner / graphops / serve / capabilities
 tools/              门禁、CI 变更分类、沙盒、CD、备份与种子工具
-schema/             席位矩阵、框架与字段口径（真源）
+domains/            领域包（默认 ai-compute）：词表、规则权重、席位矩阵与合成种子（真源）
 capabilities.toml   能力清单与依赖拓扑
 web/                静态前端（React + Vite）
 tests/              架构断言、数据语义与流程测试
@@ -70,6 +70,7 @@ git 里只有代码与契约：`data/`、`derived/`、`raw/` 等策展数据与�
 | [docs/WORKFLOW.md](docs/WORKFLOW.md) | 环境与沙盒、开发 worktree、CI/CD、备份、本地服务 |
 | [docs/DATA.md](docs/DATA.md) | 存储分层、数据模型、字段规范、评分标准、硬规则 |
 | [docs/WEB.md](docs/WEB.md) | 前端视图、原始凭证页、导出与只读发布 |
+| [docs/DOMAIN.md](docs/DOMAIN.md) | 领域包：内核与领域边界、新增领域、一致性测试 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 当前缺口入口与阶段性路线图 |
 | `.workbuddy/skills/` | 内容席位的操作 skill：路由、生产、盲态复核 |
 
@@ -79,6 +80,6 @@ git 里只有代码与契约：`data/`、`derived/`、`raw/` 等策展数据与�
   prod 策展区默认只读，写入需显式 `IC_ALLOW_PROD_WRITE=1`。
 - **运行时零第三方依赖**：仅 Python 标准库；开发期才用 `ruff`、Node。
 - **唯一真源**：路径在 `ic/config.py`，写入走 `ic/store.py`／`ic/tables.py`，
-  席位权限在 `schema/seats.json`，能力清单在 `capabilities.toml`。
+  席位权限在领域包 `domains/<domain>/seats.json`，能力清单在 `capabilities.toml`。
 - **能力之间不横向引用**：依赖只经 `capabilities.toml` 声明。
 - **无核验不升级**：`promote` 必须锚定 `raw/` 原件与逐字原文摘录；复核只追加、不覆盖。

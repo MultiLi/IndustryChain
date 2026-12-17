@@ -11,6 +11,16 @@
 **所有读写必须经 `ic/store.py`。** 直接对数据路径调 `open`/`write_text`
 会绕过 prod 只读守卫，`tools/arch_check.py` 会拦住这种写法。
 
+## 领域包（Domain Pack）
+
+内核（代码/表结构/推理原语）领域无关；词表、规则权重、口径说明与席位矩阵属于领域，
+放在仓内 `domains/<domain>/`（`pack.toml` `enums.json` `framework.json` `seats.json`
+与可选的合成种子 `seed.json`），由 `ic/domain.py` 加载。
+
+`IC_DOMAIN` 选择领域包，默认 `ai-compute`（既有 AI 算力链）。**领域与数据根必须绑定**：
+非默认领域必须显式指定 `IC_DATA_ROOT`，否则拒绝启动——防止换包后读写默认数据根里
+另一个领域的判断资产。`IC_DOMAIN_DIR` 仅供开发/一致性测试指向仓内固定夹具。
+
 ## 两个环境：prod / test
 
 通过环境变量 `IC_ENV` 切换，取值 `prod`（默认）| `test`：
@@ -37,7 +47,7 @@ detached worktree 的短 commit）推导为合法 slug。显式值必须通过�
 | 前端产物 | `web-public/` `web-dist/` | 是 | 构建期固化，必须与数据同源 |
 | 采集落地 | `raw/` | 是 | 原始凭证，环境间不共享 |
 | 代码 | `ic/` `tools/` `tests/` | **否** | 同一份代码跑所有环境，否则测试失去意义 |
-| 契约 | `schema/` `capabilities.toml` | **否** | 若分环境，framework 校验就抓不到漂移 |
+| 契约 | `domains/` `capabilities.toml` | **否** | 若分环境，framework 校验就抓不到漂移 |
 
 ## prod 只读
 
@@ -66,11 +76,32 @@ if _env not in ENVS:
     raise SystemExit(f"IC_ENV 必须是 {ENVS} 之一，实际 {_env!r}")
 ENV = _env
 
+# ---------- 领域包：仓内契约 ----------
+DEFAULT_DOMAIN = "ai-compute"
+_DOMAIN_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+DOMAIN = (os.environ.get("IC_DOMAIN", "").strip() or DEFAULT_DOMAIN)
+if not _DOMAIN_RE.match(DOMAIN):
+    raise SystemExit(f"IC_DOMAIN 只允许小写字母/数字/连字符，长度 1-64，实际 {DOMAIN!r}")
+DOMAINS = ROOT / "domains"
+_domain_dir_override = os.environ.get("IC_DOMAIN_DIR", "").strip()
+DOMAIN_DIR = (Path(_domain_dir_override).expanduser().resolve()
+              if _domain_dir_override else DOMAINS / DOMAIN)
+DOMAIN_PACK_FILE = DOMAIN_DIR / "pack.toml"
+
 # ---------- 数据根：仓外 ----------
 # 默认数据根定义见 _default_root；IC_DATA_ROOT 用于把数据放到别处
 # （例如外接磁盘、CI 临时目录），其下仍按 prod/ 与 test/<sandbox>/ 组织。
 _default_root = Path.home() / "WorkBuddy" / "IndustryChain-data"
-DATA_ROOT = Path(os.environ.get("IC_DATA_ROOT", "").strip() or _default_root).expanduser()
+_explicit_data_root = os.environ.get("IC_DATA_ROOT", "").strip()
+DATA_ROOT = Path(_explicit_data_root or _default_root).expanduser()
+if DOMAIN != DEFAULT_DOMAIN:
+    _same_as_default = DATA_ROOT.resolve() == _default_root.expanduser().resolve()
+    if not _explicit_data_root or _same_as_default:
+        raise SystemExit(
+            f"IC_DOMAIN={DOMAIN!r} 是非默认领域，必须显式设置独立的 IC_DATA_ROOT：\n"
+            f"  默认数据根属于 {DEFAULT_DOMAIN} 的判断资产，换包复用会读/写另一个领域的库。\n"
+            f"  领域与数据实例一对多，但一个数据根只绑定一个领域包。"
+        )
 TEST_ROOT = DATA_ROOT / "test"
 
 # 旧共享 test/ 下曾有这些目录；它们不能作为沙盒 id，避免把旧目录当沙盒删除。
@@ -206,20 +237,8 @@ PUBLISH_CHAIN = (
 PUBLISH_FORBIDDEN_OUTPUT_NS = ("curated", "data", "fin", "work", "docs")
 
 # ---------- 不随环境：代码与契约 ----------
-SCHEMA = ROOT / "schema"
 WEB = ROOT / "web"
 CAPABILITIES = ROOT / "capabilities.toml"
-
-# 证据分桶口径：core_evidence 且已核验才算 core
-CORE_EVIDENCE = ("A", "B", "C")
-SHADOW_EVIDENCE = ("D", "E")
-
-# 非供给依赖的边类型：都不是"谁给谁供货"。
-#   compat  模型/软件已适配某芯片——能用，不等于采购
-#   capital 股权/补贴——投钱，不等于供货；股权可转让，形不成断供
-# 混入拓扑会算出"某国产 GPU 断供 -> 模型公司失联""股东断供 -> 被投公司失联"，
-# 而这两种关系里根本不发生物料流动。故一并排除出割边、传导、中心性与单点判定。
-NON_FLOW_TYPES = ("compat", "capital")
 
 
 def prod_write_allowed() -> bool:
@@ -268,4 +287,4 @@ def describe() -> str:
     """环境自述，供 CLI 与日志使用。"""
     mode = "只读" if (ENV == "prod" and not prod_write_allowed()) else "可写"
     label = f"{ENV}[{SANDBOX}]" if SANDBOX else ENV
-    return f"{label}（数据根 {BASE}，策展区{mode}）"
+    return f"{label}（领域 {DOMAIN}，数据根 {BASE}，策展区{mode}）"

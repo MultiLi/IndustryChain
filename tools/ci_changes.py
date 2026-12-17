@@ -3,10 +3,10 @@
 纯函数 classify(paths) 方便单测；CLI 供 GitHub Actions 使用。
 
 分类（按需触发）：
-  - backend：ic/ tools/ tests/ schema/ capabilities.toml pyproject.toml Makefile
+  - backend：ic/ tools/ tests/ domains/ capabilities.toml pyproject.toml Makefile
              .githooks/ .github/workflows/
-  - web：    web/ 以及会影响前端构建/契约的 schema/ Makefile .github/workflows/
-  - full：   Makefile .github/workflows/ schema/（以及 pyproject.toml 对安装的影响）
+  - web：    web/ 以及会影响前端构建/契约的 domains/ Makefile .github/workflows/
+  - full：   Makefile .github/workflows/ domains/（以及 pyproject.toml 对安装的影响）
              触发时 backend + web 都跑；workflow_dispatch 也全跑
   - 文档/技能（docs/ README.md AGENTS.md .workbuddy/skills/）只跑 hygiene（禁止数据路径入仓）
 
@@ -27,11 +27,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ZERO_SHA = "0" * 40
 
-FULL_PREFIXES = (".github/workflows/", "schema/")
+FULL_PREFIXES = (".github/workflows/", "domains/")
 FULL_FILES = {"Makefile", "pyproject.toml"}
-BACKEND_PREFIXES = ("ic/", "tools/", "tests/", "schema/", ".githooks/", ".github/workflows/")
+BACKEND_PREFIXES = ("ic/", "tools/", "tests/", "domains/", ".githooks/", ".github/workflows/")
 BACKEND_FILES = {"capabilities.toml", "pyproject.toml", "Makefile"}
-WEB_PREFIXES = ("web/", "schema/")
+WEB_PREFIXES = ("web/", "domains/")
 WEB_FILES = {"Makefile", "pyproject.toml"}
 
 FORBIDDEN_PREFIXES = (

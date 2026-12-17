@@ -27,6 +27,9 @@
 `marts/marts.sqlite` 存派生分析表，`derived/graph.sqlite` 是视图缓存（可删重建）。
 派生库是缓存不是资产。分析一律读派生库，避免各能力各自解析导致口径漂移。
 
+领域包（`domains/<domain>/`）定义词表、规则权重、席位矩阵与口径说明，属仓内契约、不分环境；
+同一数据根只绑定一个领域包。详见 [DOMAIN.md](DOMAIN.md)。
+
 `raw/` 按原文字节的内容哈希寻址：`raw/<raw_id>/original.<ext>` + `meta.json`（来源、抓取时间、哈希、
 媒体类型、捕获席位），写入后不可变；重复捕获同一内容幂等，不覆盖首次凭证。它是核验的锚点，已纳入
 `make backup`（`BACKUP_TARGETS` 含 `raw`）。`data/store.sqlite` 的 `evidence_links` 表记录

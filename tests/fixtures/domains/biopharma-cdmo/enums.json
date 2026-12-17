@@ -1,0 +1,138 @@
+{
+  "layer": [
+    "biotech",
+    "api",
+    "cmo",
+    "fill_finish",
+    "clinical"
+  ],
+  "edge_type": [
+    "supply",
+    "tech",
+    "license",
+    "equity"
+  ],
+  "evidence": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E"
+  ],
+  "subst_level": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "status": [
+    "normal",
+    "tight",
+    "constrained",
+    "disrupted"
+  ],
+  "shadow_status": [
+    "watch",
+    "corroborated",
+    "refuted",
+    "promoted"
+  ],
+  "listed": [
+    "Y",
+    "N"
+  ],
+  "capability_kind": [
+    "process",
+    "capacity",
+    "molecule",
+    "ip",
+    "analysis"
+  ],
+  "relation": [
+    "requires",
+    "enables",
+    "substitutes"
+  ],
+  "holder_role": [
+    "sole",
+    "primary",
+    "secondary",
+    "qualified",
+    "developing"
+  ],
+  "verifiability": [
+    "disclosed",
+    "semi",
+    "opaque"
+  ],
+  "target_type": [
+    "capability",
+    "node",
+    "edge"
+  ],
+  "state_var": [
+    "capacity",
+    "utilization",
+    "lead_time",
+    "backlog",
+    "approval",
+    "price"
+  ],
+  "state_basis": [
+    "batches",
+    "liters",
+    "patients",
+    "orders",
+    "revenue",
+    "time"
+  ],
+  "tier_basis": [
+    "capability",
+    "holder",
+    "company",
+    "state"
+  ],
+  "confidence": [
+    "high",
+    "medium",
+    "low"
+  ],
+  "prediction_status": [
+    "open",
+    "hit",
+    "miss",
+    "partial",
+    "void"
+  ],
+  "assumption_status": [
+    "standing",
+    "cracking",
+    "broken"
+  ],
+  "queue_reason": [
+    "unverified",
+    "expired"
+  ],
+  "candidate_decision": [
+    "accept",
+    "merge",
+    "split",
+    "reject"
+  ],
+  "review_tier": [
+    "capability",
+    "holder",
+    "company"
+  ],
+  "review_scope": [
+    "evidence",
+    "technical",
+    "structural"
+  ],
+  "review_verdict": [
+    "uphold",
+    "challenge",
+    "insufficient"
+  ]
+}

@@ -24,7 +24,7 @@ agent_created: true
   `core`／bucket、单点归组、传导口径由代码按规则派生；发现问题用 `structural` 复核留下意见，口径调整交一体化架构角色改规则。
 - 一手核对是可兼任动作，不是独立席位：技术／行研可做 `evidence`，原字段主负责落库，复核本身只追加 `reviews`。
 - 没有资格就是没有资格：超出自己 scope 封闭清单的问题不判，交回对应专业席位；不靠换 `--seat` 或换 `scope` 绕过。
-- 席位用 `--seat technical|research|macro` 或 `IC_SEAT` 显式声明，CLI 按 `schema/seats.json` 校验资格；身份是自报标识，用于防误用与追溯。
+- 席位用 `--seat technical|research|macro` 或 `IC_SEAT` 显式声明，CLI 按领域包 `domains/<domain>/seats.json` 校验资格；身份是自报标识，用于防误用与追溯。
 
 ## 盲态流程
 
@@ -131,13 +131,13 @@ core 条目 ∪ 单点候选 ∪ role=sole
 - ✗ 改 `reviews` 已有行或尝试 `amend reviews`／`append reviews`
 - ✗ 复核前调用 `show` 偷看原 verdict／note／摘录，或先看已有复核理由再“独立”给结论
 - ✗ 做超出本席位资格或 scope 封闭清单的判断；宏观做 `evidence`／`technical` 或写判断字段
-- ✗ 改代码、schema、枚举、口径、前端、测试；跑 `make ci`／`make data`／`make build`／`python3 -m ic run`；直接编辑 SQLite 策展库
+- ✗ 改代码、领域包、枚举、口径、前端、测试；跑 `make ci`／`make data`／`make build`／`python3 -m ic run`；直接编辑 SQLite 策展库
 - ✗ 把“独立复核”做成流水线盖章：没有重新取证、没有清单依据的 `uphold` 不是复核
 
 ## 停止并交回
 
 - 需要新增列、改枚举、调口径或派生规则：宏观以 `structural` 复核留意见，交一体化架构角色改规则。
 - 发现校验／排序／导出代码有问题：报给一体化架构角色，不在工作台内改代码。
-- 需要更改复核资格或 scope 清单：交架构改 `docs/COLLAB.md`、`schema/seats.json` 与测试，不自行换参数绕过。
+- 需要更改复核资格或 scope 清单：交架构改 `docs/COLLAB.md`、`domains/<domain>/seats.json` 与测试，不自行换参数绕过。
 
 分工原则见 `docs/COLLAB.md`，入口契约见 `AGENTS.md`；本 skill 不另造权限口径。

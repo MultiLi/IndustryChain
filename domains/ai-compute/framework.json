@@ -96,13 +96,28 @@
     ],
     "verifiability_weight": { "disclosed": 60, "semi": 30, "opaque": 0, "": 0 },
     "role_weight": { "sole": 500, "primary": 300, "secondary": 100, "qualified": 100, "developing": 100 },
+    "subst_weight": 100,
     "reach_cap": 20
   },
 
   "buckets": {
     "core_evidence": ["A", "B", "C"],
     "shadow_evidence": ["D", "E"],
-    "non_flow_types": ["compat", "capital"]
+    "non_flow_types": ["compat", "capital"],
+    "hard_relations": ["requires"],
+    "soft_relations": ["enables", "substitutes"],
+    "sole_roles": ["sole"],
+    "single_point_threshold": 4
+  },
+
+  "hints": {
+    "layer_to_kind": {
+      "equipment": "equipment", "material": "material", "substrate": "material",
+      "foundry": "process", "osat": "packaging", "memory": "process",
+      "design": "ip", "eda_ip": "ip", "interconnect": "interconnect",
+      "system": "capacity", "thermal_power": "power", "utility": "power",
+      "cloud": "capacity", "model": "capacity"
+    }
   },
 
   "field_notes": {

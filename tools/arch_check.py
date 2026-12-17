@@ -363,7 +363,7 @@ def check_publish_chain_safe(violations: list[Violation]) -> None:
 
 
 def check_seat_matrix(violations: list[Violation]) -> None:
-    """席位矩阵必须覆盖全部内容写入口且只在 schema/seats.json 定义。
+    """席位矩阵必须覆盖全部内容写入口且只在领域包 seats.json 定义。
 
     失效模式：新增一张可写表或一个可写列却忘了登记席位，默认变成「谁都能写」；
     或某角色在代码里另写一份 scope 名单，与 COLLAB/矩阵漂移。
@@ -373,11 +373,11 @@ def check_seat_matrix(violations: list[Violation]) -> None:
     sys.path.insert(0, str(ROOT))
     from ic import config, content, seats, tables
 
-    path = config.SCHEMA / "seats.json"
+    path = config.DOMAIN_DIR / "seats.json"
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except Exception as e:
-        violations.append(Violation(path, 0, "seat-matrix", f"无法解析 schema/seats.json：{e}"))
+        violations.append(Violation(path, 0, "seat-matrix", f"无法解析领域包 seats.json：{e}"))
         return
     seat_keys = set(raw.get("seats", {}))
     if seat_keys != set(seats.content_seats()):
@@ -413,8 +413,22 @@ def check_seat_matrix(violations: list[Violation]) -> None:
         table, _, field = key.partition(".")
         if table not in tables.TABLES or field not in {
                 c.name for c in tables.TABLES[table].cols}:
-            violations.append(Violation(path, 0, "seat-matrix",
-                                        f"field_overrides 指向不存在的列：{key}"))
+                violations.append(Violation(path, 0, "seat-matrix",
+                                            f"field_overrides 指向不存在的列：{key}"))
+
+
+def check_domain_pack(violations: list[Violation]) -> None:
+    """领域包必须自洽：pack.toml / framework.json / enums.json 与 TABLES 对齐。
+
+    失效模式：权重、分桶或标签只改了一边，校验通过但实际排序与页面展示各说各话。
+    framework 现在是执行配置，必须以领域包为单位通过校验——不再和代码常量对账。
+    """
+    sys.path.insert(0, str(ROOT))
+    from ic import config, tables
+
+    errors, _warns = tables.validate_framework()
+    for e in errors:
+        violations.append(Violation(config.DOMAIN_PACK_FILE, 0, "domain-pack", e))
 
 
 CHECKS = (
@@ -429,6 +443,7 @@ CHECKS = (
     check_capability_entry_contract,
     check_publish_chain_safe,
     check_seat_matrix,
+    check_domain_pack,
 )
 
 

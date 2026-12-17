@@ -2,7 +2,7 @@
 
 本文件是 agent 在本仓库的**入口契约**：只做角色分流与不可违反的约束。细节以真源为准：
 
-- 分工与复核原则：[docs/COLLAB.md](docs/COLLAB.md)；可执行权限矩阵：`schema/seats.json`
+- 分工与复核原则：[docs/COLLAB.md](docs/COLLAB.md)；可执行权限矩阵：`domains/<domain>/seats.json`
 - 数据模型、字段、评分与完整硬规则：[docs/DATA.md](docs/DATA.md)
 - 环境、feature 沙盒、worktree、CI/CD 与交付：[docs/WORKFLOW.md](docs/WORKFLOW.md)
 - 内容席位操作 skill：`.workbuddy/skills/industrychain-content*`
@@ -12,7 +12,7 @@
 
 | 你要做什么 | 归属 | 入口 |
 |---|---|---|
-| 改代码、schema、枚举、口径、能力实现、写守卫、前端、测试 | **产品／架构／研发一体化架构角色** | `docs/WORKFLOW.md` + `make ci` + git |
+| 改代码、领域包（`domains/`）、枚举、口径、能力实现、写守卫、前端、测试 | **产品／架构／研发一体化架构角色** | `docs/WORKFLOW.md` + `make ci` + git |
 | 核验能力依赖、能力元数据、技术侧观测、候选能力、缓冲参数 | 内容席位 **技术专家**（`technical`） | `goals --json --seat technical`；加载生产 skill；复核加载 review skill |
 | 核验能力持有、公司关系、份额、行研侧观测 | 内容席位 **行研专家**（`research`） | `goals --json --seat research`；加载生产 skill；复核加载 review skill |
 | 结构自洽复核与口径建议 | 内容席位 **宏观研究者**（`macro`） | `goals --json --seat macro`；只加载 review skill |
@@ -26,7 +26,7 @@
 
 ## 内容席位速查
 
-完整字段归属以 `schema/seats.json` 与 [docs/COLLAB.md](docs/COLLAB.md) 为准。
+完整字段归属以 `domains/<domain>/seats.json` 与 [docs/COLLAB.md](docs/COLLAB.md) 为准。
 
 | 席位 | 主要归属 | 不写／禁令 |
 |---|---|---|
@@ -68,8 +68,8 @@
 - 路径唯一真源在 `ic/config.py`；数据路径不得锚定代码仓根。
 - `graphops` 必须是纯函数；run log 单写者；读写策展数据必须经 `store`／`tables`。
 - `PUBLISH_CHAIN` 只能包含输出落在派生区的能力。
-- 席位权限只在 `schema/seats.json` 定义，代码不得另抄一份。
-- 改口径或 schema 时同步 `docs/COLLAB.md`、`schema/framework.json` 与测试。
+- 席位权限只在 `domains/<domain>/seats.json` 定义，代码不得另抄一份。
+- 改口径或领域包时同步 `docs/COLLAB.md`、[docs/DOMAIN.md](docs/DOMAIN.md)、`domains/<domain>/` 与测试。
 
 ### 开发与交付闭环
 

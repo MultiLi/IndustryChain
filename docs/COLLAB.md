@@ -3,7 +3,7 @@
 本文件是项目**分工、席位归属与复核尺度的原则真源**。它回答「谁可以做什么判断、谁能复核什么」；
 命令、环境与交付流程见 `docs/WORKFLOW.md`，各角色的操作入口见 `AGENTS.md`。
 
-可执行的权限矩阵在同目录的 `schema/seats.json`，由 `ic/seats.py` 供内容工作台与校验消费。
+可执行的权限矩阵在领域包 `domains/<domain>/seats.json`，由 `ic/seats.py` 供内容工作台与校验消费。
 原则与矩阵必须一致：改分工先改本文件，再改矩阵并跑门禁。席位权限不以职级划分，也没有上级覆盖下级结论的通道。
 
 一句话：**架构一条线（产品／架构／研发一体化）与内容三个专业席位（技术／行研／宏观）；
@@ -13,12 +13,12 @@
 
 | 纵轴 | 席位 | 拥有 | 完成判据 | 硬禁令 |
 |---|---|---|---|---|
-| 架构 | **产品／架构／研发一体化** | 产品口径、代码（`ic/` `tools/` `tests/`）、`schema/` 与枚举、能力实现、写守卫、前端 | `make ci` 全绿 + 产物幂等 | **不写任何判断列**；不代替内容席位填数据 |
+| 架构 | **产品／架构／研发一体化** | 产品口径、代码（`ic/` `tools/` `tests/`）、`domains/` 领域包与枚举、能力实现、写守卫、前端 | `make ci` 全绿 + 产物幂等 | **不写任何判断列**；不代替内容席位填数据 |
 | 内容 | **技术专家**（`technical`） | 能力依赖、技术判断、替代周期、缓冲参数；详见下方归属 | 一手披露 + 替代周期有区间 | 不写 `share` / `share_basis` / `strength` / `strength_basis`；不写能力持有的份额 |
 | 内容 | **行研专家**（`research`） | 能力持有、公司关系、份额与来源可核验性；详见下方归属 | A/B 级披露 + basis 成对 | 不写能力依赖的技术字段与缓冲参数 |
 | 内容 | **宏观研究者**（`macro`） | `structural` 复核与口径建议；不直接写判断字段 | 按结构尺度封闭清单给意见；口径问题反馈架构 | 不直接写任何判断列，不改派生规则；不得做 `evidence` / `technical` 复核；不判技术细节 |
 
-- **架构不拆席**：产品、架构、前端与后端研发由同一个一体化角色负责；代码、schema、口径与能力实现归它，内容判断与数据行不归它。
+- **架构不拆席**：产品、架构、前端与后端研发由同一个一体化角色负责；代码、领域包、口径与能力实现归它，内容判断与数据行不归它。
 - **复核不是独立席位**：同领域专家换盲态上下文、按封闭清单独立再取证。技术专家可做 `technical` 复核，宏观研究者只做 `structural` 复核。
 - **一手核对不是独立席位**：它是可兼任动作，由能读原文的技术或行研专家执行 `review --scope evidence`。宏观研究者不得做 `evidence` / `technical` 复核。
 - **席位必须显式声明**：内容写命令用 `--seat technical|research|macro` 或环境变量 `IC_SEAT`；服务端另按席位校验字段与动作归属。身份是自报标识，用于防误用与追溯，不是身份认证或安全边界。
@@ -164,7 +164,7 @@ B3 的完成判据要硬：`role=primary` 这类标签在没有份额时是**不
 
 原则要落成可执行校验，不靠人记：
 
-1. `schema/seats.json` 是唯一席位权限矩阵；`ic/seats.py` 校验表／字段／条件归属（`state_vars.var`、`predictions.tier_basis`、`assumptions.tier`）与核验／复核资格。`ic/content.py` 与 `ic/desk.py` 不另维护一份权限表。
+1. `domains/<domain>/seats.json` 是唯一席位权限矩阵；`ic/seats.py` 校验表／字段／条件归属（`state_vars.var`、`predictions.tier_basis`、`assumptions.tier`）与核验／复核资格。`ic/content.py` 与 `ic/desk.py` 不另维护一份权限表。
 2. 写命令必须显式 `--seat` 或 `IC_SEAT`；非法席位、越权字段、越权 scope、缺省 `--domain` 的 `technical` 复核都直接拒绝。
 3. `reviews` 记录 `tier`、`scope`、`reviewer`、`reviewer_domain`（`technical` 必填，`structural` 可空）等字段；`review` 只追加一行，不能修改任何判断字段。
 4. 统一判断投影消费队列 decision、结构表 `last_verified` 与 `reviews`，供 `status`、`goals`、`reviewable`、校验与页面导出共用；承重欠账 = 未覆盖 `≥2 个不同 scope 且含 structural` 的承重点数。

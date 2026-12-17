@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import config, registry, store, tables
+from . import config, domain, registry, store, tables
 
 
 @dataclass
@@ -107,6 +107,9 @@ def run_one(cap: registry.Capability) -> bool:
         "ts": datetime.now(UTC).astimezone().isoformat(timespec="seconds"),
         "id": cap.id,
         "kind": cap.kind,
+        # 结论归因必须同时钉住领域包：同一份代码换 pack 就是另一套口径。
+        "domain": config.DOMAIN,
+        "pack": domain.fingerprint(),
         "inputs": fp,
     }
     try:

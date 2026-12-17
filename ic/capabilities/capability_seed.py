@@ -24,16 +24,6 @@ from .. import tables
 HUMAN_FIELDS = ("decision", "capability_id", "merge_into", "spec", "note")
 HEADER = tables.WORK_TABLES["capability_candidates"].header
 
-# 供给方 layer -> 能力 kind 提示。能力是"能做什么"，公司是"谁在做"，
-# 这层映射只是省录入，不构成结论。
-LAYER_TO_KIND = {
-    "equipment": "equipment", "material": "material", "substrate": "material",
-    "foundry": "process", "osat": "packaging", "memory": "process",
-    "design": "ip", "eda_ip": "ip", "interconnect": "interconnect",
-    "system": "capacity", "thermal_power": "power", "utility": "power",
-    "cloud": "capacity", "model": "capacity",
-}
-
 ASCII_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+]*")
 
 
@@ -56,6 +46,11 @@ def _slug(item: str) -> str:
 
 
 def run(ctx) -> dict:
+    F = tables.framework()
+    non_flow = set(F["buckets"]["non_flow_types"])
+    # 供给方 layer -> 能力 kind 提示，来自领域包 hints；只是省录入，不构成结论。
+    layer_to_kind = F.get("hints", {}).get("layer_to_kind", {})
+
     edges = ctx.table("edges")
     nodes = {n["id"]: n for n in ctx.table("nodes")}
     existing: dict[str, dict] = {}
@@ -64,8 +59,8 @@ def run(ctx) -> dict:
 
     groups: dict[str, dict] = {}
     for e in edges:
-        if e["type"] in ("capital", "compat"):
-            # capital 是股权关系、compat 是适配关系，两者都不描述"被供给的能力"
+        if e["type"] in non_flow:
+            # 非流关系（股权/适配等，由领域包声明）不描述"被供给的能力"
             continue
         key = _norm(e["item"])
         g = groups.setdefault(key, {
@@ -94,7 +89,7 @@ def run(ctx) -> dict:
         rows.append([
             "K" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:6],
             _slug(item), item,
-            LAYER_TO_KIND.get(layer_hint, ""), layer_hint,
+            layer_to_kind.get(layer_hint, ""), layer_hint,
             g["max_subst"], len(g["edges"]),
             ";".join(g["suppliers"]), ";".join(g["consumers"]),
             ";".join(sorted(g["edges"])), "".join(sorted(g["evidence"])),

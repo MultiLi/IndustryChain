@@ -13,7 +13,7 @@
 ## 边界：这里只做内容，不做架构
 
 本模块**只允许**修改策展数据（`data/` `fin/` `work/`）里的人工判断字段。
-不得修改代码、契约（`schema/` `capabilities.toml`）、能力实现或前端——
+不得修改代码、契约（`domains/` `capabilities.toml`）、能力实现或前端——
 那些是架构动作，走 `make ci` 与 git 流程。
 
 内容编辑者的工作是：查资料 → 核对原文 → 填判断。
@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from . import config, judgment, seats, tables
+from . import judgment, seats, tables
 from . import raw as raw_evidence
 
 # tier -> 承载核验结果的表。三层是三套不同的对象，不能混写：
@@ -517,30 +517,39 @@ def append_batch(items: list[dict], default_seat: str = "") -> list[dict]:
 def _structural_rules(table: str, row: dict, rows: list[dict]) -> None:
     """结构表独有的语义规则。这些规则 graph.validate 也会查，
     必须在写入前就拒绝——等到 check 报错时，脏行已经进了库。"""
+    B = tables.buckets()
+    shadow_evidence = set(B["shadow_evidence"])
+    shadow_label = "/".join(B["shadow_evidence"])
+    soft_relations = set(B["soft_relations"])
+    sole_roles = set(B["sole_roles"])
+    sp_threshold = int(B["single_point_threshold"])
     if table in ("edges", "shadow_edges") and row.get("src") == row.get("dst"):
         raise ContentError(f"{table} 不许自环：主体对自身的关系不是边，"
                            f"应写进该节点的 note")
-    if table == "edges" and row.get("evidence") in config.SHADOW_EVIDENCE:
+    if table == "edges" and row.get("evidence") in shadow_evidence:
         raise ContentError(
             f"edges 是核心边表，证据 {row['evidence']} 属于影子图——"
             f"先用 add shadow_edges 登记，佐证后再升级")
-    if table == "shadow_edges" and row.get("evidence") not in config.SHADOW_EVIDENCE:
+    if table == "shadow_edges" and row.get("evidence") not in shadow_evidence:
         raise ContentError(
-            f"shadow_edges 的证据必须是 {'/'.join(config.SHADOW_EVIDENCE)}"
+            f"shadow_edges 的证据必须是 {shadow_label}"
             f"（单一信源/传闻）；够得着核心表的走 add edges")
     if table == "capability_edges":
         if row.get("src") == row.get("dst"):
             raise ContentError("capability_edges 不许自环")
-        if row.get("relation") in ("enables", "substitutes") \
-                and row.get("subst_level") in ("4", "5"):
+        try:
+            high_subst = int(row.get("subst_level") or 0) >= sp_threshold
+        except ValueError:
+            high_subst = False
+        if row.get("relation") in soft_relations and high_subst:
             raise ContentError(
                 f"relation={row['relation']} 却标不可替代性 {row['subst_level']}——"
-                f"使能与替代都不是硬依赖，高不可替代性会污染单点判定")
-    if table == "capability_holders" and row.get("role") == "sole" and any(
-            r.get("capability_id") == row.get("capability_id") and r.get("role") == "sole"
+                f"该关系不是硬依赖，高不可替代性会污染单点判定")
+    if table == "capability_holders" and row.get("role") in sole_roles and any(
+            r.get("capability_id") == row.get("capability_id") and r.get("role") in sole_roles
             for r in rows):
         raise ContentError(
-            f"{row.get('capability_id')} 已登记 sole 持有者——"
+            f"{row.get('capability_id')} 已登记唯一来源角色（{row.get('role')}）的持有者——"
             f"同一能力只能有一个唯一来源；若原登记有误，先 amend 改回原行")
 
 

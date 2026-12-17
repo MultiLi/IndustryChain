@@ -7,7 +7,7 @@ function TierChip({ id, name }: { id: string; name?: string }) {
 }
 
 /**
- * 待核对：判断列清单来自 schema/framework.json 的 field_notes（哪些列空了要说明），
+ * 待核对：判断列清单来自领域包 framework.json 的 field_notes（哪些列空了要说明），
  * 填充率来自实算。列补满即从清单消失——这是进度条，不是一封写死的待办。
  *
  * 它是「核验」区的工作清单之一：与核验队列（按条核验）互补，这里按**列**看缺口。

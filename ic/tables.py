@@ -15,11 +15,10 @@
 """
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config, store
+from . import config, domain, store
 
 
 @dataclass(frozen=True)
@@ -422,62 +421,100 @@ MUST_NOT_BE_EMPTY = ("nodes", "edges")
 
 
 def enums() -> dict:
-    return json.loads((config.SCHEMA / "enums.json").read_text(encoding="utf-8"))
+    """领域包词表。schema 不再藏在代码仓的固定目录：由 IC_DOMAIN 选择。"""
+    return domain.enums()
 
 
 def framework() -> dict:
-    """框架元信息：四层归属、枚举中文标签、优先级口径。
+    """领域包框架：分层、规则与权重。前端展示与后端计算必须读同一份。"""
+    return domain.framework()
 
-    前端展示的框架必须来自这里，不允许在前端另抄一份标签——两份真源必然漂移，
-    漂移后页面会一本正经地展示一套不存在的口径。
-    """
-    return json.loads((config.SCHEMA / "framework.json").read_text(encoding="utf-8"))
+
+def buckets() -> dict:
+    """证据分桶与关系语义分桶。内核按它判断谁参与传导/单点/承重。"""
+    return domain.framework()["buckets"]
+
+
+def priority() -> dict:
+    """核验队列权重。排序口径只此一份，不再有代码常量镜像。"""
+    return domain.framework()["priority"]
+
+
+# 内核依赖的六个知识层 id。领域包可以改它们的名称、说明与权重，
+# 但不能删除或改名——它们对应固定的表结构与推理原语。
+KERNEL_TIER_IDS = ("capability", "holder", "company", "state", "self", "fin")
+
+
+def _nonneg_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+
+def _pos_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v > 0
+
+
+def _is_str_list(v) -> bool:
+    return isinstance(v, list) and all(isinstance(x, str) and x for x in v)
 
 
 def validate_framework() -> tuple[list[str], list[str]]:
-    """校验 framework.json 与 TABLES / enums.json 一致。返回 (errors, warnings)。
+    """校验领域包自洽：pack.toml / framework.json / enums.json 与 TABLES 必须一致。
 
+    这是**执行配置**的校验，不再拿代码里的权重常量对账——权重只写在领域包里。
     全部硬失败：元信息错位不会报错，只会让人对着假框架做判断。
     """
-    E = enums()
-    F = framework()
     errors: list[str] = []
     warns: list[str] = []
+    try:
+        domain.pack()
+        E = enums()
+        F = framework()
+    except domain.PackError as e:
+        return [f"[pack] {e}"], warns
 
-    # 1) tiers 归属的表必须存在，且每张表恰好归属一层
+    # 1) tiers：内核层齐全、表归属唯一、每层有合法的 queue_weight
+    tiers = F.get("tiers")
+    if not isinstance(tiers, list) or not tiers:
+        errors.append("[framework] tiers 必须是非空数组")
+        tiers = []
     claimed: dict[str, str] = {}
-    for t in F.get("tiers", []):
-        if not t.get("tables"):
-            errors.append(f"[framework] tier {t.get('id')} 未声明任何表")
+    tier_ids: list[str] = []
+    for t in tiers:
+        if not isinstance(t, dict) or not isinstance(t.get("id"), str) or not t["id"].strip():
+            errors.append(f"[framework] tier 缺少合法 id: {t!r}")
+            continue
+        tid = t["id"]
+        tier_ids.append(tid)
+        if not isinstance(t.get("queue_weight"), int) or isinstance(t.get("queue_weight"), bool):
+            errors.append(f"[framework] tier {tid} 缺少整数 queue_weight")
+        if not _is_str_list(t.get("tables")) or not t.get("tables"):
+            errors.append(f"[framework] tier {tid} 未声明任何表")
         for name in t.get("tables", []):
             if name not in TABLES:
-                errors.append(f"[framework] tier {t.get('id')} 归属了未定义的表: {name}")
+                errors.append(f"[framework] tier {tid} 归属了未定义的表: {name}")
             elif name in claimed:
-                errors.append(f"[framework] 表 {name} 被 {claimed[name]} 与 {t.get('id')} 重复归属")
+                errors.append(f"[framework] 表 {name} 被 {claimed[name]} 与 {tid} 重复归属")
             else:
-                claimed[name] = t.get("id", "?")
+                claimed[name] = tid
+    if len(set(tier_ids)) != len(tier_ids):
+        errors.append(f"[framework] tiers id 重复: {tier_ids}")
+    missing_kernel = [t for t in KERNEL_TIER_IDS if t not in tier_ids]
+    if missing_kernel:
+        errors.append(f"[framework] 缺少内核必需的知识层 id {missing_kernel}")
     for name in TABLES:
         if name not in claimed:
             errors.append(f"[framework] 表 {name} 未归属任何 tier——前端会漏掉这张表")
 
     # 2) enum_labels 必须覆盖 enums.json 每个枚举的全部取值，派生口径除外。
-    #    派生口径（flow_edge_type / core_evidence 等子集、subst_level 数值列）没有逐值标签，
-    #    必须在 framework.derived_enums 里显式声明——不声明就是漏了标签，
-    #    前端会静默退化成显示英文原值。
     labels = F.get("enum_labels", {})
     derived = set(F.get("derived_enums", []))
     unknown_derived = sorted(derived - set(E))
     if unknown_derived:
         errors.append(f"[framework] derived_enums 声明了 enums.json 中不存在的枚举 {unknown_derived}")
-    # 派生必须是可验证的事实，不能只是一句声明——否则任何枚举都能靠声明 derived
-    # 逃避标签要求，前端静默退化成显示英文原值。判据：确为另一枚举的子集，
-    # 或存在同名的数值列（语义由 subst_meaning 这类独立口径承载）。
     numeric_cols = {c.name for t in TABLES.values() for c in t.cols if c.kind == "int"}
     for key in sorted(derived & set(E)):
         vals = {str(v) for v in E[key]}
-        is_subset = any(
-            k != key and vals < {str(v) for v in E[k]} for k in E
-        )
+        is_subset = any(k != key and vals < {str(v) for v in E[k]} for k in E)
         if not (is_subset or key in numeric_cols):
             errors.append(
                 f"[framework] 枚举 '{key}' 声明为派生口径，但它既不是任何枚举的子集，"
@@ -499,74 +536,159 @@ def validate_framework() -> tuple[list[str], list[str]]:
         if extra:
             errors.append(f"[framework] enum_labels['{key}'] 出现 enums.json 中不存在的取值 {extra}")
 
-
-
-
-    # 3) subst_meaning 覆盖 1–5
+    # 3) subst_meaning 覆盖 subst_level 全部取值，且不夹带未知等级
     sm = F.get("subst_meaning", {})
-    missing_subst = [str(v) for v in E.get("subst_level", []) if str(v) not in sm]
+    subst_vals = [str(v) for v in E.get("subst_level", [])]
+    missing_subst = [v for v in subst_vals if v not in sm]
     if missing_subst:
         errors.append(f"[framework] subst_meaning 缺少 {missing_subst}")
+    for k in sm:
+        if k not in subst_vals:
+            errors.append(f"[framework] subst_meaning 含未知等级 '{k}'")
+        elif not isinstance(sm[k], str) or not sm[k].strip():
+            errors.append(f"[framework] subst_meaning['{k}'] 不能为空")
 
-    # 4) 优先级口径引用的枚举与权重必须自洽
-    p = F.get("priority", {})
-    for v in p.get("verifiability_weight", {}):
-        if v != "" and v not in E.get("verifiability", []):
+    # 4) 核验优先级：权重是执行配置，必须完整、非负且引用真实枚举
+    p = F.get("priority")
+    if not isinstance(p, dict):
+        errors.append("[framework] priority 必须是对象")
+        p = {}
+    if not isinstance(p.get("formula"), str) or not p.get("formula", "").strip():
+        errors.append("[framework] priority.formula 不能为空")
+    if not _pos_int(p.get("reach_cap")):
+        errors.append(f"[framework] priority.reach_cap 必须是正整数，实际 {p.get('reach_cap')!r}")
+    if not _pos_int(p.get("subst_weight")):
+        errors.append(f"[framework] priority.subst_weight 必须是正整数，实际 {p.get('subst_weight')!r}")
+    vw = p.get("verifiability_weight")
+    if not isinstance(vw, dict):
+        errors.append("[framework] priority.verifiability_weight 必须是对象")
+        vw = {}
+    verif_vals = [str(v) for v in E.get("verifiability", [])]
+    for v in vw:
+        if v != "" and v not in verif_vals:
             errors.append(f"[framework] priority.verifiability_weight 含未知取值 '{v}'")
-    cap = p.get("reach_cap")
-    if not isinstance(cap, int) or cap <= 0:
-        errors.append(f"[framework] priority.reach_cap 必须是正整数，实际 {cap!r}")
-    # 权重必须与 verify_queue 的实现一致，否则页面写的公式和实际排序不是一回事
-    try:
-        from .capabilities import verify_queue as vq
-    except Exception as e:
-        warns.append(f"[framework] 无法导入 verify_queue 交叉核对权重：{e}")
-    else:
-        if cap != vq.REACH_CAP:
-            errors.append(f"[framework] reach_cap={cap} 与 verify_queue.REACH_CAP={vq.REACH_CAP} 不一致")
-        for k, w in p.get("verifiability_weight", {}).items():
-            if vq.VERIFIABILITY_WEIGHT.get(k) != w:
-                errors.append(
-                    f"[framework] verifiability_weight['{k}']={w} 与 "
-                    f"verify_queue.VERIFIABILITY_WEIGHT={vq.VERIFIABILITY_WEIGHT.get(k)} 不一致"
-                )
-        tier_w = {t["id"]: t.get("queue_weight", 0) for t in F.get("tiers", []) if "id" in t}
-        for k, w in vq.TIER_WEIGHT.items():
-            if tier_w.get(k) != w:
-                errors.append(
-                    f"[framework] tier {k} queue_weight={tier_w.get(k)} 与 "
-                    f"verify_queue.TIER_WEIGHT={w} 不一致"
-                )
-        # role_weight 是能力持有的排序口径，同样不能只在一边改
-        rw = p.get("role_weight", {})
-        for k, w in vq.ROLE_WEIGHT.items():
-            if rw.get(k) != w:
-                errors.append(
-                    f"[framework] role_weight['{k}']={rw.get(k)} 与 "
-                    f"verify_queue.ROLE_WEIGHT={w} 不一致"
-                )
-        for k in rw:
-            if k not in E.get("holder_role", []):
-                errors.append(f"[framework] role_weight 含未知 holder_role '{k}'")
+    for v in verif_vals:
+        if v not in vw:
+            errors.append(f"[framework] priority.verifiability_weight 缺少取值 '{v}'")
+    for v, w in vw.items():
+        if not _nonneg_int(w):
+            errors.append(f"[framework] priority.verifiability_weight['{v}'] 必须是非负整数，实际 {w!r}")
+    role_vals = [str(v) for v in E.get("holder_role", [])]
+    rw = p.get("role_weight")
+    if not isinstance(rw, dict):
+        errors.append("[framework] priority.role_weight 必须是对象")
+        rw = {}
+    for k in rw:
+        if k not in role_vals:
+            errors.append(f"[framework] priority.role_weight 含未知 holder_role '{k}'")
+    for k in role_vals:
+        if k not in rw:
+            errors.append(f"[framework] priority.role_weight 缺少 holder_role '{k}'")
+    for k, w in rw.items():
+        if not _nonneg_int(w):
+            errors.append(f"[framework] priority.role_weight['{k}'] 必须是非负整数，实际 {w!r}")
 
-    # 5) 分桶口径必须与 config 一致
-    b = F.get("buckets", {})
-    if b.get("core_evidence") != list(config.CORE_EVIDENCE):
-        errors.append("[framework] core_evidence 与 config.CORE_EVIDENCE 不一致")
-    if b.get("shadow_evidence") != list(config.SHADOW_EVIDENCE):
-        errors.append("[framework] shadow_evidence 与 config.SHADOW_EVIDENCE 不一致")
-    if b.get("non_flow_types") != list(config.NON_FLOW_TYPES):
-        errors.append("[framework] non_flow_types 与 config.NON_FLOW_TYPES 不一致")
+    # 5) buckets：分桶必须是枚举的合法子集；证据与关系分类必须互斥且穷尽
+    b = F.get("buckets")
+    if not isinstance(b, dict):
+        errors.append("[framework] buckets 必须是对象")
+        b = {}
+    evidence_all = {str(v) for v in E.get("evidence", [])}
+    core = b.get("core_evidence")
+    shadow = b.get("shadow_evidence")
+    if not _is_str_list(core) or not core:
+        errors.append("[framework] buckets.core_evidence 必须是非空字符串数组")
+        core = []
+    if not _is_str_list(shadow) or not shadow:
+        errors.append("[framework] buckets.shadow_evidence 必须是非空字符串数组")
+        shadow = []
+    if len(set(core)) != len(core) or len(set(shadow)) != len(shadow):
+        errors.append("[framework] core_evidence/shadow_evidence 不允许重复取值")
+    if set(core) & set(shadow):
+        errors.append(f"[framework] core_evidence 与 shadow_evidence 重叠: {sorted(set(core) & set(shadow))}")
+    if set(core) | set(shadow) != evidence_all:
+        errors.append(
+            f"[framework] core/shadow 证据分桶必须恰好覆盖 evidence 枚举 {sorted(evidence_all)}，"
+            f"实际 core={core} shadow={shadow}"
+        )
+    edge_vals = [str(v) for v in E.get("edge_type", [])]
+    nft = b.get("non_flow_types")
+    if not _is_str_list(nft):
+        errors.append("[framework] buckets.non_flow_types 必须是字符串数组")
+        nft = []
+    for v in nft:
+        if v not in edge_vals:
+            errors.append(f"[framework] buckets.non_flow_types 含未知 edge_type '{v}'")
+    if len(set(nft)) != len(nft):
+        errors.append("[framework] buckets.non_flow_types 不允许重复取值")
+    rel_vals = {str(v) for v in E.get("relation", [])}
+    hard = b.get("hard_relations")
+    soft = b.get("soft_relations")
+    if not _is_str_list(hard) or not hard:
+        errors.append("[framework] buckets.hard_relations 必须是非空字符串数组")
+        hard = []
+    if not _is_str_list(soft):
+        errors.append("[framework] buckets.soft_relations 必须是字符串数组")
+        soft = []
+    if len(set(hard)) != len(hard) or len(set(soft)) != len(soft):
+        errors.append("[framework] hard_relations/soft_relations 不允许重复取值")
+    if set(hard) & set(soft):
+        errors.append(f"[framework] hard_relations 与 soft_relations 重叠: {sorted(set(hard) & set(soft))}")
+    if set(hard) | set(soft) != rel_vals:
+        errors.append(
+            f"[framework] hard/soft 关系分类必须恰好覆盖 relation 枚举 {sorted(rel_vals)}，"
+            f"实际 hard={hard} soft={soft}"
+        )
+    role_set = set(role_vals)
+    sole = b.get("sole_roles")
+    if not _is_str_list(sole):
+        errors.append("[framework] buckets.sole_roles 必须是字符串数组")
+        sole = []
+    for v in sole:
+        if v not in role_set:
+            errors.append(f"[framework] buckets.sole_roles 含未知 holder_role '{v}'")
+    if len(set(sole)) != len(sole):
+        errors.append("[framework] buckets.sole_roles 不允许重复取值")
+    threshold = b.get("single_point_threshold")
+    subst_nums = [int(v) for v in E.get("subst_level", []) if str(v).lstrip("-").isdigit()]
+    if not isinstance(threshold, int) or isinstance(threshold, bool) or threshold not in subst_nums:
+        errors.append(
+            f"[framework] buckets.single_point_threshold 必须是 subst_level 的合法取值，实际 {threshold!r}"
+        )
 
-    # 6) field_notes 必须指向真实的表或列。前端用它解释「这一列全空意味着什么」，
-    #    键写错不会报错，只会让说明静默消失——页面上的空列又变回一串没有意义的数字。
+    # 6) hints：只影响候选起草的提示，但错值同样会静默污染建议
+    hints = F.get("hints", {})
+    if not isinstance(hints, dict):
+        errors.append("[framework] hints 必须是对象")
+        hints = {}
+    l2k = hints.get("layer_to_kind", {})
+    if not isinstance(l2k, dict):
+        errors.append("[framework] hints.layer_to_kind 必须是对象")
+        l2k = {}
+    layer_vals = {str(v) for v in E.get("layer", [])}
+    kind_vals = {str(v) for v in E.get("capability_kind", [])}
+    for k, v in l2k.items():
+        if k not in layer_vals:
+            errors.append(f"[framework] hints.layer_to_kind 含未知 layer '{k}'")
+        if v not in kind_vals:
+            errors.append(f"[framework] hints.layer_to_kind 含未知 capability_kind '{v}'")
+
+    # 7) field_notes 必须指向真实的表或列
     known_keys = set(TABLES) | {f"{t.name}.{c.name}" for t in TABLES.values() for c in t.cols}
     for key in F.get("field_notes", {}):
         if key not in known_keys:
             errors.append(f"[framework] field_notes 的键 '{key}' 不是已声明的表或列")
 
+    # 8) 说明性字段形状：前端与工作台直接消费，类型错会运行时炸
+    if not isinstance(F.get("rules"), list) or not F.get("rules"):
+        errors.append("[framework] rules 必须是非空数组")
+    if not isinstance(F.get("pipeline"), list) or not F.get("pipeline"):
+        errors.append("[framework] pipeline 必须是非空数组")
+    if not isinstance(F.get("principle"), str) or not F.get("principle", "").strip():
+        errors.append("[framework] principle 不能为空")
+    if not isinstance(F.get("field_notes", {}), dict):
+        errors.append("[framework] field_notes 必须是对象")
     return errors, warns
-
 
 
 def _split_multi(v: str) -> list[str]:
