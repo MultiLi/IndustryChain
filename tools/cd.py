@@ -281,14 +281,35 @@ def _retire_legacy_test_plist(legacy_dir: Path) -> None:
         print(f"  已退役旧 test 常驻服务 plist -> {dst}", flush=True)
 
 
+def _service_loaded(uid: int) -> bool:
+    r = subprocess.run(["launchctl", "print", f"gui/{uid}/{LABEL}"],
+                       capture_output=True, text=True, check=False)
+    return r.returncode == 0
+
+
+def _kickstart(uid: int) -> None:
+    r = subprocess.run(["launchctl", "kickstart", "-k", f"gui/{uid}/{LABEL}"],
+                       capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        raise SystemExit(f"launchctl kickstart 失败：{r.stderr.strip()}")
+
+
 def _restart_service(data_root: Path, legacy_dir: Path) -> None:
     uid = os.getuid()
     plist_path = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
     plist_path.parent.mkdir(parents=True, exist_ok=True)
     content = _render_plist(data_root)
-    if not plist_path.exists() or plist_path.read_bytes() != content:
+    plist_changed = not plist_path.exists() or plist_path.read_bytes() != content
+    if plist_changed:
         plist_path.write_bytes(content)
         print(f"  写入 launchd 单元：{plist_path}", flush=True)
+    _retire_legacy_test_plist(legacy_dir)
+    # 常规部署：单元已加载且 plist 未变，只需 kickstart 重启以加载新代码/产物。
+    # 这也避开了 DSH Seatbelt 沙箱下 launchctl bootstrap 的 mach 限制。
+    if _service_loaded(uid) and not plist_changed:
+        _kickstart(uid)
+        return
+    # 首次安装 / plist 变化：完整重载单元（需在未受限的本地终端执行）。
     subprocess.run(["launchctl", "bootout", f"gui/{uid}/{LABEL}"], capture_output=True, check=False)
     # bootout 异步；等旧任务退出释放端口，再兜底清掉手工启动的旧 ic.serve。
     for _ in range(20):
@@ -300,11 +321,7 @@ def _restart_service(data_root: Path, legacy_dir: Path) -> None:
                        capture_output=True, text=True, check=False)
     if r.returncode != 0 and "already loaded" not in (r.stderr or ""):
         raise SystemExit(f"launchctl bootstrap 失败：{r.stderr.strip()}")
-    r = subprocess.run(["launchctl", "kickstart", "-k", f"gui/{uid}/{LABEL}"],
-                       capture_output=True, text=True, check=False)
-    if r.returncode != 0:
-        raise SystemExit(f"launchctl kickstart 失败：{r.stderr.strip()}")
-    _retire_legacy_test_plist(legacy_dir)
+    _kickstart(uid)
 
 
 def _health_check(timeout: float = 25.0) -> None:
