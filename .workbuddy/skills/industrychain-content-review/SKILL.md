@@ -1,71 +1,92 @@
 ---
 name: industrychain-content-review
-description: IndustryChain 项目的带 scope 盲态独立复核。用于对已有结论给第二意见：同领域专家换盲态上下文、独立读原文，按 evidence / technical / structural 之一重新取证，并把 verdict append-only 追加到 reviews。复核不是独立席位：技术／行研兼任 evidence，仅技术专家做 technical，仅宏观研究者做 structural；宏观不得做 evidence/technical，也不写判断字段。先读 industrychain-content 确认席位与 scope。
-description_en: Scoped blind independent review for IndustryChain. A qualified same-domain expert re-examines evidence from a blind context and appends a verdict to reviews under evidence, technical, or structural scope. Review is not a separate seat; it never overwrites the original conclusion.
+description: IndustryChain Studio 的带 scope 盲态独立复核（MCP 封装）。用于对已有结论给第二意见：同领域专家换盲态上下文、独立读原文，按 evidence / technical / structural 之一重新取证，并通过 Studio MCP 工具 studio_reviewable / studio_review 追加 verdict 到 reviews。复核不是独立席位：技术／行研兼任 evidence，仅技术专家做 technical，仅宏观研究者做 structural；宏观不得做 evidence/technical，也不写判断字段。先读 industrychain-content 确认席位与 scope。
+description_en: Scoped blind independent review via Studio MCP tools (studio_reviewable / studio_review). Appends a verdict to reviews; never overwrites the original conclusion.
 agent_created: true
 ---
 
-# IndustryChain 盲态独立复核
+# IndustryChain Studio 盲态独立复核（MCP 工具）
 
-你的工作是**在盲态上下文里重新取证，独立判断一个已有结论做得对不对**。复核不是独立席位，也不是在别人的 verdict 上写评语：
-它由有资格的同领域专家兼任，按封闭清单检查，结论 append-only 追加到 `reviews`，永不覆盖原结论。
+你的工作是**在盲态上下文里重新取证，独立判断一个已有结论做得对不对**。复核不是独立席位，也不是在别人的
+verdict 上写评语：它由有资格的同领域专家兼任，按封闭清单检查，结论通过 Studio MCP 工具 append-only
+追加到 `reviews`，永不覆盖原结论。
 
-先按 `industrychain-content` 确认席位与动作：**内容生产（verify 等）不是复核；复核也不得改判断字段。**
+先按 `industrychain-content` 确认席位与动作：**内容生产（`studio_verify` 等）不是复核；复核也不得改判断字段。**
+所有动作通过 Studio MCP 工具完成，不跑 CLI、不改库。
 
 ## 身份与资格
 
-| scope | 谁有资格 | `--specialty`（旧名 `--domain`） | 你检查什么 |
+| scope | 谁有资格 | `specialty` | 你检查什么 |
 |---|---|---|---|
 | `evidence` | 能读披露原文的**技术专家或行研专家**兼任 | 可选 | 数字与原文、口径分母、引用对象、来源等级与实质 |
-| `technical` | **仅技术专家**（`technical`） | **必填**，须在本领域包 `specialties` 中，如 `memory` / `foundry` / `equipment` | 工艺可能、替代周期分界、能做≠量产、孤源判断 |
+| `technical` | **仅技术专家**（`technical`） | **必填**，如 `memory` / `foundry` / `equipment` | 工艺可能、替代周期分界、能做≠量产、孤源判断 |
 | `structural` | **仅宏观研究者**（`macro`） | 可空 | 结构自洽、与已核结论冲突、强度超证据等级 |
 
 - **宏观研究者只做 `structural` 复核与口径建议**：不得做 `evidence`／`technical` 复核，也不直接写任何判断字段。
-  `core`／bucket、单点归组、传导口径由代码按规则派生；发现问题用 `structural` 复核留下意见，口径调整交一体化架构角色改规则。
+  `core`／bucket、单点归组、传导口径由代码按规则派生；发现问题用 `structural` 复核留意见，口径调整交一体化架构角色改规则。
 - 一手核对是可兼任动作，不是独立席位：技术／行研可做 `evidence`，原字段主负责落库，复核本身只追加 `reviews`。
-- 没有资格就是没有资格：超出自己 scope 封闭清单的问题不判，交回对应专业席位；不靠换 `--seat` 或换 `scope` 绕过。
-- 席位用 `--seat technical|research|macro` 或 `IC_SEAT` 显式声明，CLI 按全局 `experts/` profile 与领域 `responsibilities.json` 编译的矩阵校验资格；身份是自报标识，用于防误用与追溯。
+- 没有资格就是没有资格：超出自己 scope 封闭清单的问题不判，交回对应专业席位；不靠换 `seat` 或换 `scope` 绕过。
+- 工具参数里的 `seat` 必须显式给出；MCP 凭证须被授予该席位，服务端再按全局专家注册表
+  `experts/` ∩ 领域职责 `domains/<domain>/responsibilities.json` 校验复核资格。凭证授权与席位资格是两道独立校验。
+- `specialty` 的合法取值随当前领域包变化；technical scope 的 `specialty` 必须是非空专长值，优先用
+  `studio://schema/enums` 或 `studio_guide` 查，不要硬编码 AI 算力枚举。
 
-## 盲态流程
-
-复核是**同领域专家换盲态上下文重新取证**，不是看过原判断后表态。
+## 盲态流程（MCP）
 
 1. 取得盲态任务：
 
-```bash
-python3 -m ic.desk goals --json --seat technical
-python3 -m ic.desk reviewable 5 --json --seat technical   # 行研用 research，宏观用 macro
+```json
+// studio_goals
+{"seat": "technical"}
 ```
 
-`reviewable` 只返回对象、承重原因、已有 scope 与缺失 scope，不返回原 verdict／note／摘录／复核理由。
+```json
+// studio_reviewable
+{"seat": "technical", "limit": 5}
+```
+
+（行研用 `research`，宏观用 `macro`。）
+
+`studio_reviewable` 只返回对象、承重原因、已有 scope 与缺失 scope，不返回原 verdict／note／摘录／复核理由。
 
 2. **独立取证。** 先不查看原核验人的结论与 thinking：
-   - 不要调用 `show <ref_id>` 查看原判断、原 note、证据摘录或复核理由；也不要把它们交给你的复核上下文。
-   - 可以共享口径、定义、字段规范、其他已核结论与证据（shared base）。
+   - 盲态阶段不要调用 `studio_show` 查看原判断、原 note、证据摘录或复核理由；
+     也不要用 `studio_records` 按目标 id/row 去翻原判断行，或用 `studio_raw_text` 去回看原核验摘录。
+   - 可以共享口径、定义、字段规范、其他已核结论与证据（shared base）：`studio_guide`、
+     `studio://schema/manifest`、`studio://schema/enums`、`studio_guide`、以及其他已核结论的公开上下文。
    - 自己检索原文／技术事实／结构证据，按对应 scope 的封闭清单形成独立判断。检索在工作台之外，用你自己的检索能力。
-3. 提交前不参考原 verdict；提交后才可对照原判断说明差异。`review` 成功后自动发布派生产物，复核记录、scope 覆盖与欠账进入统一判断投影和页面。
+     需要把新找到的原文留存作后续证据时，用 `studio_capture` 落新 raw；不要把它当作原核验摘录来读。
+3. 提交前不参考原 verdict；提交后才可对照原判断说明差异。`studio_review` 成功后服务端自动发布，
+   复核记录、scope 覆盖与欠账进入统一判断投影和页面。
 
-```bash
-# 宏观：结构复核（domain 可空）
-python3 -m ic.desk review CE38 --tier capability --scope structural \
-    --verdict challenge --reason '<哪条结构不自洽／与已核结论冲突／强度超证据>' \
-    --reviewer <复核人标识> --seat macro --json
-
-# 技术专家：技术复核（必须给领域）
-python3 -m ic.desk review CE01 --tier capability --scope technical --specialty equipment \
-    --verdict insufficient --reason '<按 technical 封闭清单说明>' \
-    --reviewer <复核人标识> --seat technical --json
-
-# 技术或行研兼任一手核对（scope=evidence）
-python3 -m ic.desk review CE02 --tier capability --scope evidence \
-    --verdict challenge --reason '<原文数字/单位/期间或口径问题>' \
-    --reviewer <复核人标识> --seat research --json
+```json
+// 宏观：结构复核（specialty 可空）
+{"ref_id": "CE38", "tier": "capability", "scope": "structural",
+ "verdict": "challenge", "reason": "<哪条结构不自洽／与已核结论冲突／强度超证据>",
+ "seat": "macro"}
 ```
 
-- `--tier` 取 `capability`（能力依赖）、`holder`（能力持有）、`company`（公司关系）；`--scope` 取 `evidence|technical|structural`；`--reason` 必填。
-- `--reviewer` 是复核人标识；`technical` scope 的 `--specialty` 取本领域包 `specialties`（如 `equipment` / `memory` / `foundry` / `material` 等），旧参数名 `--domain` 仅作兼容别名。
-- 目标必须真实存在且已有结论；派生承重候选（单点候选、sole）也可先进入复核投影。对不存在的条目或未结论对象强加 `uphold` 不是复核。
-- `review` 自动发布，不再需要手动 `publish`；批量最终发布规则与其他写回一致。
+```json
+// 技术专家：技术复核（必须给领域）
+{"ref_id": "CE01", "tier": "capability", "scope": "technical", "specialty": "equipment",
+ "verdict": "insufficient", "reason": "<按 technical 封闭清单说明>", "seat": "technical"}
+```
+
+```json
+// 技术或行研兼任一手核对（scope=evidence）
+{"ref_id": "CE02", "tier": "capability", "scope": "evidence",
+ "verdict": "challenge", "reason": "<原文数字/单位/期间或口径问题>", "seat": "research"}
+```
+
+- `tier` 取 `capability`（能力依赖）、`holder`（能力持有）、`company`（公司关系）；
+  `scope` 取 `evidence|technical|structural`；`verdict` 取 `uphold|challenge|insufficient`；
+  `reason` 必填。
+- `reviewer` 可留空，服务端使用已认证主体 `principal`；填了会记录为该标识。
+  `note` 是可选补充说明。
+- 目标必须真实存在且已有结论；派生承重候选（单点候选、sole）也可先进入复核投影。
+  对不存在的条目或未结论对象强加 `uphold` 不是复核，服务端会拒绝。
+- 工具返回 `{ok, tool, data}`；检查 `data.published`（默认自动发布）与 `data.publish_error`。
+  发布失败不是复核失败：不要重跑 `studio_review`（会追加重复意见），改用 `studio_publish {}` 重试。
 
 ## 三张封闭清单
 
@@ -91,7 +112,7 @@ python3 -m ic.desk review CE02 --tier capability --scope evidence \
 
 ### `scope=structural`：只能质疑以下三类
 
-1. **结构不自洽**：上游投片／产能与下游出货／需求数量不能同时成立；或上下游数量、单点归组矛盾。
+1. **结构不自洽**：上游投片／产能与下游出货／需求不能同时成立；或上下游数量、单点归组矛盾。
 2. **与其它已核结论冲突**：同一节点／同一链条上的两条已核结论互相冲突。
 3. **结论强度超证据等级**：`semi`／`opaque` 或证据不足的结论被放进 `core`；证据强度支撑不了判断强度。
 
@@ -105,9 +126,12 @@ python3 -m ic.desk review CE02 --tier capability --scope evidence \
 | `challenge` | 质疑原判断 | 追加到 `reviews`，必须说清原核验人该重查什么；原记录不改，待原核验席重新查证 |
 | `insufficient` | 证据不足以判断 | 追加到 `reviews`，原记录不改 |
 
-- `reviews` 只追加，不可 `amend`；`reviews` 不允许通用 `append`，只能通过专用 `review` 写入。
-- **不要用 `verify` 表达不同意**：`verify` 是生产核验结论，会改写原核验人的 decision／reviewer／evidence_excerpt 等原记录；复核意见只能 `review --verdict challenge`。
-- 要修正原结论，由对应核验席（`capability` 技术；`holder`／`company` 行研）自己重新查证并显式 `verify --revise`，附新证据摘录及其 raw 原件（先 `capture` 得到 `raw_id`，`--raw` 引用）；不是由复核人覆盖，普通重跑会被拒。
+- `reviews` 只追加，不可 amend；`reviews` 不允许通用 `studio_append`，只能通过专用 `studio_review` 写入。
+- **不要用 `studio_verify` 表达不同意**：`studio_verify` 是生产核验结论，不是复核的替代。
+  复核意见只能通过 `studio_review` 追加（如 `verdict=challenge`）。
+- 要修正原结论，由对应核验席（`capability` 技术；`holder`／`company` 行研）自己重新查证，
+  用 `studio_verify` 并显式 `"revise":true`，附新证据摘录及其 raw 原件（先 `studio_capture` 得到
+  `raw_id`，`studio_verify` 的 `raw` 引用）；不是由复核人覆盖，普通重跑会被拒。
 - 核验问「这条证据／关系成立吗」，复核问「这个判断做得对不对」——两个问题分表存储，互不替代。
 
 ## 承重覆盖与复核欠账
@@ -119,25 +143,29 @@ core 条目 ∪ 单点候选 ∪ role=sole
 ```
 
 - `core`：证据 A/B/C 且已核验原文的能力依赖／公司关系条目。
-- 单点候选：拓扑按能力归组现算；`sole` 来自 `capability_holders.role`。
+- 单点候选：拓扑按能力归组现算；`sole` 来自 `capability_holders.role`（以当前领域包 `sole_roles` 为准）。
 - **每个承重点必须覆盖至少 2 个不同的 scope，且其中至少 1 条是 `structural`。**
-- 覆盖不足只计入复核欠账并在 `graph.validate` 出 warning，在 `status` 报数；**不拦写**，也不要求未达标就禁止核验。
+- 覆盖不足只计入复核欠账并在 `graph.validate` 出 warning，在 `studio_status` 报数；
+  **不拦写**，也不要求未达标就禁止核验。
 - 非承重点：单尺度复核 + 抽检；抽检比例未定，不要为凑双尺度给所有非承重点重复盖章。
 - 已有 `reviews` 不回填、不造历史；欠账按当前数据由统一判断投影现算。
 
 ## 你不该做的事
 
-- ✗ 用 `verify` 改别人的结论来表达异议；用 `amend` 改别人判断字段
-- ✗ 改 `reviews` 已有行或尝试 `amend reviews`／`append reviews`
-- ✗ 复核前调用 `show` 偷看原 verdict／note／摘录，或先看已有复核理由再“独立”给结论
+- ✗ 用 `studio_verify` 改别人的结论来表达异议；用 `studio_amend` 改别人判断字段
+- ✗ 改 `reviews` 已有行或尝试 amend reviews／通用 append reviews
+- ✗ 复核前调用 `studio_show` 偷看原 verdict／note／摘录，或用 `studio_records`/`studio_raw_text`
+  翻原判断行与摘录，或先看已有复核理由再“独立”给结论
 - ✗ 做超出本席位资格或 scope 封闭清单的判断；宏观做 `evidence`／`technical` 或写判断字段
-- ✗ 改代码、专家注册表、领域包、枚举、口径、前端、测试；跑 `make ci`／`make data`／`make build`／`python3 -m ic run`；直接编辑 SQLite 策展库
+- ✗ 改代码、领域包、枚举、口径、前端、测试；不通过 Studio MCP 工具写回；直接编辑 SQLite 策展库
 - ✗ 把“独立复核”做成流水线盖章：没有重新取证、没有清单依据的 `uphold` 不是复核
 
 ## 停止并交回
 
 - 需要新增列、改枚举、调口径或派生规则：宏观以 `structural` 复核留意见，交一体化架构角色改规则。
 - 发现校验／排序／导出代码有问题：报给一体化架构角色，不在工作台内改代码。
-- 需要更改复核资格或 scope 清单：交架构改全局 `experts/<type>/profile.toml`、领域 `responsibilities.json`、`docs/EXPERTS.md` 与测试，不自行换参数绕过。
+- 需要给 MCP 增加/修改工具或资源、更改复核资格或 scope 清单：交架构改服务端契约、
+  `docs/COLLAB.md`、`experts/`、`domains/<domain>/responsibilities.json` 与测试，不自行换参数绕过。
 
-分工原则见 `docs/COLLAB.md`，入口契约见 `AGENTS.md`；本 skill 不另造权限口径。
+分工原则见 `docs/COLLAB.md`，入口契约见 `AGENTS.md`，服务端协议与部署见 `docs/MCP.md`；
+本 skill 不另造权限口径。

@@ -243,13 +243,24 @@ python3 -m tools.backup prune --keep 10
 ## 内容工作台（席位入口）
 
 分工原则与字段归属只在 [COLLAB.md](COLLAB.md)，机器可读权限来自全局 `experts/` + 领域 `domains/<domain>/responsibilities.json`（见 [EXPERTS.md](EXPERTS.md)）；
-完整操作契约见 `AGENTS.md`、项目级 skill 与 `python3 -m ic.desk agent --json`。本文件不另抄权限表。
-内容工作台 `python3 -m ic.desk` 只做内容动作，不碰代码、领域包、口径与构建。
+完整操作契约见 `AGENTS.md`、项目级 skill 的 MCP 封装与 [MCP.md](MCP.md)。本文件不另抄权限表。
+内容侧对外只经 Studio 前端或 MCP 工具（`studio_*`），不碰代码、领域包、口径与构建；
+`python3 -m ic.desk` 仅保留为开发/兼容命令行，不再是内容席位的对外交界面。
 
-写命令必须显式声明内容席位：`--seat technical|research|macro`，或设置 `IC_SEAT`。
-写回语义集中在 `ic/content.py`，网页 `ic/serve.py` 与命令行 `ic/desk.py` 共用一份；
-所有写回成功后自动重建派生产物与前端导出（批量可 `--no-publish` 后统一 `publish`）。
-所有子命令支持 `--json`，统一信封 `{"ok","command","data"|"error"}`。
+MCP 挂在同一个工作台服务端 `POST /mcp`（与前端共用端口与进程）；`GET /health` 可查工具数、
+协议版本与启用状态。未配置凭证时 `/mcp` 返回 503，前端照常工作。启用方式二选一：
+
+```bash
+# 环境变量
+IC_MCP_TOKEN='<至少16字符随机令牌>' IC_MCP_SEATS=technical,research,macro make preview ENV=test
+# 或仓外凭证文件（prod launchd 自动读取；chmod 600）
+python3 -m tools.mcp_auth init --seats technical,research,macro --principal local-editor
+```
+
+写工具显式带 `seat`（`technical|research|macro`），服务端先校验 MCP 凭证授予的席位集合，再由
+领域专家/职责矩阵校验字段/行/scope/层归属；读工具任意有效凭证可用（贡献者同时是读者）。
+写回语义集中在 `ic/content.py`，前端、MCP 与兼容 CLI 共用；MCP 工具描述与服务端规则只在
+`ic/studio.py` / `ic/mcp.py`，协议、token、工具清单与返回契约（含写成功/发布失败分离）见 [MCP.md](MCP.md)。
 内容侧环境规则：**判断写 prod，沙盒只做隔离试验**；写 prod 前先备份，写时显式 `IC_ALLOW_PROD_WRITE=1`，
 写后 `make check ENV=prod`。发布只重建派生区，不写判断资产。
 
@@ -257,5 +268,6 @@ python3 -m tools.backup prune --keep 10
 
 - **prod**：`make preview ENV=prod` 或 launchd `com.industrychain.serve.prod`（由 `make cd` 统一安装/重启），
   固定 `127.0.0.1:8787`，默认只读；写判断须显式 `IC_ALLOW_PROD_WRITE=1` 启动。
+  同一端口提供前端与 MCP `/mcp`；MCP 凭证从环境变量或数据根 `mcp/auth.json` 加载。
 - **test feature 沙盒**：`make preview ENV=test`，端口从 18788 起分配空闲端口
   （活跃沙盒不重复，删除后释放可复用），前台运行，Ctrl+C 结束。不再有常驻 test launchd 服务。

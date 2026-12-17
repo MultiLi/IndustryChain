@@ -1,24 +1,35 @@
 ---
 name: industrychain-content
-description: IndustryChain（AI 算力产业链依赖网络）项目的内容工作总入口与席位/动作路由。当用户要求核验依赖、补 verifiability / strength / share、新增结构数据、写预测、判决候选能力、复核已有结论或判断现在该做什么时使用。先判定是一体化架构角色还是内容三席位（technical / research / macro），再判定是内容生产还是带 scope 的盲态复核，加载对应 skill。内容侧只写判断，不改代码与口径。
-description_en: Entry point and task router for IndustryChain content work. Decide the seat (technical / research / macro) and mode (production vs scoped blind review), then load the matching skill. Content seats never touch code or definitions.
+description: IndustryChain Studio 的内容工作总入口与席位/动作路由。所有内容动作通过工作台服务端的 MCP 工具（studio_*）完成；前端与 MCP 是同一 studio 的两个交界面，不通过 CLI、构建或直接改库。当用户要求核验依赖、补 verifiability / strength / share、新增结构数据、写预测、判决候选能力、复核已有结论或判断现在该做什么时使用：先判定是一体化架构角色还是内容三席位（technical / research / macro），再判定内容生产还是带 scope 的盲态复核，加载对应 skill。
+description_en: Entry point and task router for IndustryChain Studio content work. All content operations go through the studio MCP tools (studio_*); frontend and MCP are the two interfaces of the same studio, never CLI or direct DB edits.
 agent_created: true
 ---
 
-# IndustryChain 内容工作：席位与动作路由
+# IndustryChain Studio 内容工作：席位与动作路由
 
 本 skill 只做三件事：确认纵轴、确认内容席位、确认动作类型。**分工原则真源是 `docs/COLLAB.md`，
-机器可执行权限由全局专家注册表 `experts/` + 领域职责 `domains/<domain>/responsibilities.json` 编译（见 `docs/EXPERTS.md`）；本文件不另造权限口径。**
+机器可执行权限由全局专家注册表 `experts/` 与当前领域职责 `domains/<domain>/responsibilities.json`
+编译（见 `docs/EXPERTS.md`）；本文件不另造权限口径。**
+
+## 交界面：前端 + MCP
+
+- **人**：用 Studio 前端浏览知识、查看证据与结果，贡献者登录/授权后使用写动作；读页面永远保留。
+- **agent / skill**：用 Studio MCP 服务端的工具。MCP 是工作台服务端的可编程交界面
+  （`POST /mcp`，Streamable HTTP / JSON-RPC 2.0，Bearer 凭证），与前端共用同一个服务端和同一套
+  应用层规则；不是命令行，也不是函数导入。
+- 宿主若已挂载该 MCP，直接按 `tools/list` 使用 `studio_*` 工具：先调用 `studio_goals`
+  看本席位目标与缺口，再决定动作。工具返回统一结构化信封
+  `{ok, tool, data}` / `{ok:false, tool, error:{code, message}}`；不要解析给人看的文本。
+- **内容贡献者同时是读者**：任意有效凭证都可以调用只读工具（`studio_status`、`studio_records`、
+  `studio_show`、`studio_state`、`studio_guide`、`studio_raw_list`、`studio_raw_text` 等）
+  查看知识；写动作另按凭证授予的席位与域模型归属校验。
 
 ## 第一步：先判定你属于哪条纵轴
 
 | 你要做什么 | 归属 | 入口 |
 |---|---|---|
-| 改代码、`experts/` 专家注册表、`domains/` 领域包、枚举、口径、能力实现、写守卫、测试、前端 | **产品／架构／研发一体化架构角色** | 读 `AGENTS.md` 架构一节与 `docs/WORKFLOW.md`，走 `make ci` + git；**不写判断列** |
-| 核验、补列、追加观测／预测、新增结构数据、判决候选、复核 | 内容侧 | `python3 -m ic.desk`，继续下面两步 |
-
-内容侧一切写命令必须显式声明席位：`--seat technical|research|macro`，或环境变量 `IC_SEAT`。
-不归属本席位的字段／行／动作／scope 会被命令拒绝；席位是职责约束与追溯，不是身份认证。
+| 改代码、`experts/` 专家注册表、`domains/` 领域包、枚举、口径、能力实现、写守卫、测试、前端 | **产品／架构／研发一体化架构角色** | 仓内开发流程（`docs/WORKFLOW.md` + git + CI）；**不写判断列** |
+| 核验、补列、追加观测／预测、新增结构数据、判决候选、复核 | 内容侧 | MCP `studio_*` 工具（人也可用前端），继续下面两步 |
 
 ## 第二步：确认内容席位（`technical` / `research` / `macro`）
 
@@ -28,53 +39,71 @@ agent_created: true
 | 公司节点、公司关系、影子边、状态日志；能力持有全部字段（`role`／`share`／`share_basis`／核验）；全层 `verifiability`；价格／资本开支等行研观测与 `holder`／`company` 预测；`holder`／`company` 层核验；`evidence` 一手核对 | **行研专家 `research`** | `industrychain-content-production`；复核加载 `industrychain-content-review` |
 | `structural` 结构复核、口径建议 | **宏观研究者 `macro`** | `industrychain-content-review`；不写判断字段 |
 
-- `state_vars` 的 `inventory` 与 `tier=state` 的预测／假设：技术、行研两席共写。
-- `source_expect`、`note` 是技术／行研可补的公共注释（宏观不写数据字段）；`evidence` 等级与 `verify_by` 随核验席（`capability` 技术，`holder`／`company` 行研；登记类随登记席）。
-- **一手核对不是独立席位**：由能读原文的技术或行研专家兼任 `review --scope evidence`；原字段主落库，复核本身只追加 `reviews`。
-- **复核不是独立角色**：同领域专家换盲态上下文重新取证。技术可做 `evidence`／`technical`；行研可做 `evidence`；**宏观只做 `structural` 与口径建议，不得做 `evidence`／`technical`，也不写判断字段**。
+- `state_vars.var=inventory` 与 `tier=state` 的预测／假设：技术、行研两席共写。
+- `source_expect`、`note` 是技术／行研可补的公共注释（宏观不写数据字段）；`evidence` 等级与
+  `verify_by` 随核验席（`capability` 技术，`holder`／`company` 行研；登记类随登记席）。
+- **一手核对不是独立席位**：由能读原文的技术或行研专家兼任 `studio_review --scope evidence`；
+  原字段主负责落库，复核本身只追加 `reviews`。
+- **复核不是独立角色**：同领域专家换盲态上下文重新取证。技术可做 `evidence`／`technical`；
+  行研可做 `evidence`；**宏观只做 `structural` 与口径建议，不得做 `evidence`／`technical`，也不写判断字段**。
+- 写工具必须传 `seat`（`technical|research|macro`）。MCP 凭证只允许它被授予的席位集合：
+  凭证未授予该席位会被服务端拒绝；席位归属再由生效矩阵（`experts/` × `responsibilities.json`）校验。两者不是一回事。
 
 ## 第三步：确认动作类型
 
 1. **内容生产**（核验、填列、追加、新增、改错、候选判决）→ 加载 `industrychain-content-production`。
 2. **复核**（“复核／质疑／第二意见／抽查一条已有结论”）→ 加载 `industrychain-content-review`。
-   先按 scope 选资格：`evidence` 技术／行研；`technical` 仅技术且需 `--specialty`（兼容旧名 `--domain`）；`structural` 仅宏观。
-   **提交前先盲态独立取证，不看原 verdict／note／摘录，不调用 `show` 看原判断。**
-3. **只是想知道现在该做什么** → 先跑本席位 `goals`，再看对应 skill。
+   先按 scope 选资格：`evidence` 技术／行研；`technical` 仅技术且需 `specialty`；`structural` 仅宏观。
+   **提交前先盲态独立取证，不看原 verdict／note／摘录；不要调用 `studio_show` 或按目标 row 查
+   `studio_records`／原摘录来偷看原判断。**
+3. **只是想知道现在该做什么** → 先调用 `studio_goals {seat}`，再看对应 skill。
 
-## 第一组命令
+## 第一组工具
 
-```bash
-python3 -m ic.desk goals --json --seat technical     # 或 research / macro
-python3 -m ic.desk agent --json --seat research      # 全量命令、字段、枚举与当前归属
-python3 -m ic.desk brief --json --seat technical     # 边界与禁令
-python3 -m ic.desk next 5 --json --seat technical    # 生产待办；行研换 --seat research
-python3 -m ic.desk capture <URL|本地文件> --seat technical --json  # 检索到原文先落 raw，返回 raw_id
-python3 -m ic.desk reviewable 5 --json --seat macro  # 盲态复核任务
-python3 -m ic.desk status --json                     # 统一投影：核验进度、复核覆盖/欠账、候选、空列缺口
-```
+| 工具 | 用途 |
+|---|---|
+| `studio_goals` | 席位 → 目标、实时缺口、完成判据与建议工具 |
+| `studio_status` | 统一投影：核验进度、复核覆盖/欠账、候选、空列缺口 |
+| `studio_next` | 按核验预算排序的待办（可按席位过滤） |
+| `studio_show` | 单条记录上下文与应查出处；**盲态复核提交前不得使用** |
+| `studio_reviewable` | 盲态复核任务（只返回对象、承重原因、已有/缺失 scope） |
+| `studio_state` | 按目标 + 变量 + 口径分组读回状态观测 |
+| `studio_guide` | 查 field_notes 或 `表.列` 的类型/枚举/依据要求/口径说明 |
+| `studio_records` | 只读分页查询工作台表（读者浏览内容也可用）；盲态复核勿查原判断行 |
+| `studio_raw_list` / `studio_raw_text` | 列出 raw 凭证元信息 / 分页读取已校验哈希的可比对文本 |
+| `studio_capture` | 把 URL 或本地文件捕获为 raw 原件（技术/行研） |
+| `studio_verify` / `studio_verify_batch` | 提交核验结论（promote/reject/hold；promote 必须带 raw 与逐字摘录） |
+| `studio_review` | 追加 scope 复核意见（append-only，不覆盖原结论） |
+| `studio_set` / `studio_append` / `studio_append_batch` / `studio_add` / `studio_amend` / `studio_decide` | 内容写入动作（归属校验与写回门禁在服务端） |
+| `studio_publish` | 显式重建派生产物；写工具默认已自动发布 |
+
+读资源：`studio://status`、`studio://schema/manifest`、`studio://schema/enums`、
+`studio://guide/field-notes` 可用于读取最新口径与枚举。
 
 知识层只用业务名与机器键：**能力依赖 `capability` / 能力持有 `holder` / 公司关系 `company` / 状态观测 `state`**。
-`verify --tier` 与 `review --tier` 取 `capability|holder|company`；预测用 `tier_basis`，假设用 `tier`。
-不再使用数字编号或旧的分层参数。
+`verify` 与 `review` 的 `tier` 取 `capability|holder|company`；预测用 `tier_basis`，假设用 `tier`。
+枚举随领域包（`IC_DOMAIN`）变化，**不要假设永远是 AI 算力那套枚举**；用 `studio_guide` 或
+`studio://schema/enums` 读当前真源。
 
 ## 内容席位共同禁令
 
 - ✗ 改 `ic/` `tools/` `tests/` `web/` `experts/` `domains/` `capabilities.toml` 或口径、枚举、优先级公式、派生规则
-- ✗ 跑 `make ci` / `make data` / `make build` / `python3 -m ic run`（`make preview` 可以，只起本地服务）
-- ✗ 直接编辑 `data/store.sqlite` 的策展表；不要绕过工作台
+- ✗ 绕过 MCP 直接编辑 `data/store.sqlite` 或手改 `raw/` 里的原件／`meta.json`
+- ✗ 在本地 shell 里跑 `make ci` / `make data` / `make build` / `python3 -m ic run` 或旧 CLI 写命令；
+  内容侧只调用 Studio MCP 工具（人用前端）
 - ✗ 改不属于自己席位的字段／表，或做没有资格的 scope 复核
-- ✗ 用 `verify` 覆盖原核验人的结论来表达异议；用 `review`，原结论只由原核验席重跑 `verify` 修订
-- ✗ 把不同口径的数字相加或取平均；没有 `basis` 的数字不可与同目标其它数字比较
-- ✗ 没有 `capture` 落 raw 原件、没有 `--raw <raw_id>` 或摘录在原件中找不到就 `promote`；查不到原文就用 `hold`，不要为清队列升级
-- ✗ 手改 `raw/` 里的原件或 `meta.json`；原件不可变，被改动会被哈希发现、凭证作废
-- ✗ 对已有值再用 `set` 覆盖；`set` 只补本席位空列，改已有值只走 `amend`
+- ✗ 用 `studio_verify` 覆盖原核验人的结论来表达异议；用 `studio_review`，原结论只由原核验席
+  重跑 `studio_verify` 并显式 `revise=true` 修订
+- ✗ 没有任何 raw 原件、没有 `raw` 或摘录在原件中找不到就 `promote`；查不到原文用 `hold`，不要为清队列升级
+- ✗ 对已有值再用 `studio_set` 覆盖；`studio_set` 只补本席位空列，改已有值只走 `studio_amend`
 
 ## 遇到这些就停下，交回一体化架构角色
 
 - 需要新增列、修改枚举取值、调口径或改优先级／分桶规则
 - 需要新增一条能力实现（`capabilities.toml` 中的一项能力，而不是一条能力数据）
 - 校验报错且原因在代码／口径而非数据，或发现排序规则不合理
-- 需要新增一种专家类型（全局 `experts/`）、修改领域 `responsibilities.json` 或 competency/权限矩阵
+- 需要新增一种专家类型（`experts/`）或 competency、修改领域 `domains/<domain>/responsibilities.json` 或权限矩阵
+- 需要给 MCP 增加/修改工具或资源（交界面契约属于服务端代码，内容侧不改）
 
-完整命令、字段与示例由 `python3 -m ic.desk agent --json` 与生产 skill 提供；
-入口约束见 `AGENTS.md`，分工与复核尺度见 `docs/COLLAB.md`。
+完整工具 schema 与示例由 MCP `tools/list`、`studio://schema/manifest` 与生产/复核 skill 提供；
+入口约束见 `AGENTS.md`，分工与复核尺度见 `docs/COLLAB.md`，服务端协议与部署见 `docs/MCP.md`。

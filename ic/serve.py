@@ -1,31 +1,37 @@
-"""本地服务：静态前端 + 核验写回接口。
+"""工作台服务端：静态前端 + 前端 API + MCP 可编程接口（同一服务、同一应用层）。
 
     python3 -m ic.serve [端口]        默认 8787，仅绑定 127.0.0.1
 
-发布版是纯静态的，没有这些接口，前端会自动进入只读模式。
+发布版前端是纯静态包，没有这些接口，前端会自动进入只读模式。
 本地与发布共用同一份 dist 产物——你测的就是发布的那个包。
 
-接口：
-    GET  /api/ping     -> {"mode":"local"}
-    GET  /api/raw/<raw_id>/text -> {"ok":true,"id":...,"text":"...","length":N}（按需读全文，校验哈希）
-    POST /api/verify   -> {"ok":true} | {"ok":false,"error":"..."}
+同一服务端的两类交界面：
+    前端：GET /、/api/ping、/api/raw/<raw_id>/text、/data/*.json；POST /api/verify、/api/review
+    MCP： POST /mcp（Streamable HTTP / JSON-RPC 2.0，Bearer 凭证）；GET /health
+          MCP 是正式外部接口：不另起进程/端口；凭证与允许席位由 McpConfig 从环境变量
+          或数据根 `mcp/auth.json` 加载，未配置时仅 /mcp 返回 503，前端照常工作。
+          工具清单与语义见 `ic/mcp.py` 与 `ic/studio.py`。
 
-写回语义全部委托 `ic/content.py`——网页与命令行工作台（`python3 -m ic.desk`）
-共用同一份判断，避免"网页能核验、命令行另一套口径"的双份真源。
-语义说明见 `ic/content.py`。
+写回语义全部委托 `ic/content.py`——网页、MCP 与命令行工作台（`python3 -m ic.desk`）
+共用同一份判断，避免「网页能核验、MCP 另一套口径」的双份真源。
+写回后重建派生产物的链路取自 `config.PUBLISH_CHAIN`，不另抄一份白名单。
 
 **prod 下核验写回会被 store 守卫拒绝**（策展数据只读）。要在 prod 核验，
-必须以 `IC_ALLOW_PROD_WRITE=1` 启动——那是明确的"我要写判断资产"声明。
-判断写 prod 是默认做法；test 是 feature 隔离沙盒，只用于隔离试验。
+必须以 `IC_ALLOW_PROD_WRITE=1` 启动——那是明确的"我要写判断资产"声明；
+MCP 另有 Bearer 凭证与席位授权，见 `docs/MCP.md`。
 """
 from __future__ import annotations
 
+import hmac
 import json
+import logging
 import subprocess
 import sys
+import time
+from contextlib import suppress
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-from . import config, content, store
+from . import config, content, mcp, store
 from . import raw as raw_evidence
 
 DIST = config.WEB_DIST
@@ -33,6 +39,7 @@ DIST = config.WEB_DIST
 # vite 构建时把 publicDir 原样拷进 dist——两者同名同结构，才能对位 overlay。
 DATA_DIR = config.DATA_DIR
 VALID_DECISIONS = content.VALID_DECISIONS
+LOG = logging.getLogger("ic.serve")
 
 
 def _refresh() -> tuple[bool, str]:
@@ -68,16 +75,39 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*a, directory=str(DIST), **kw)
 
     def log_message(self, fmt, *args):  # 降噪
-        if self.path.startswith("/api/"):
+        if self.path.startswith(("/api/", "/mcp", "/health")):
             sys.stderr.write(f"  {self.command} {self.path}\n")
 
-    def _json(self, code: int, body: dict) -> None:
-        raw = json.dumps(body, ensure_ascii=False).encode()
+    def _json(self, code: int, body: dict, headers: dict[str, str] | None = None) -> None:
+        raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(raw)
+        with suppress(BrokenPipeError, ConnectionResetError):
+            self.wfile.write(raw)
+
+    def _empty(self, code: int, headers: dict[str, str] | None = None) -> None:
+        self.send_response(code)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+
+    def _mcp_cfg(self) -> mcp.McpConfig | None:
+        return getattr(self.server, "mcp_config", None)
+
+    def _mcp_disabled(self) -> None:
+        self._json(503, {
+            "error": "mcp_not_configured",
+            "message": "MCP 未配置凭证：设置 IC_MCP_TOKEN / IC_MCP_TOKEN_FILE，"
+                       "或在当前数据根创建 mcp/auth.json",
+        })
 
     def _serve_fresh_data(self, rel: str) -> bool:
         """/data/*.json 优先读 web-public（导出真源），回落 dist（构建期快照）。
@@ -107,6 +137,18 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path == "/health":
+            started = getattr(self.server, "started_monotonic", None)
+            return self._json(200, mcp.health_payload(self._mcp_cfg(), started))
+        if path == "/mcp":
+            if self._mcp_cfg() is None:
+                return self._mcp_disabled()
+            return self._json(
+                405,
+                {"error": "method_not_allowed",
+                 "message": "GET /mcp 未提供 server-initiated SSE；请使用 POST /mcp"},
+                {"Allow": "POST"},
+            )
         if path == "/api/ping":
             return self._json(200, {"mode": "local"})
         if path.startswith("/api/raw/"):
@@ -123,8 +165,93 @@ class Handler(SimpleHTTPRequestHandler):
             return None
         return super().do_GET()
 
+    # ------------------------------------------------------------------ MCP 服务端传输
+
+    def _handle_mcp_post(self) -> None:
+        cfg = self._mcp_cfg()
+        if cfg is None:
+            return self._mcp_disabled()
+        port = self.server.server_address[1]
+
+        origin = self.headers.get("Origin")
+        if origin is not None and not mcp.origin_allowed(cfg, origin, port):
+            LOG.warning("reject MCP origin=%r", origin)
+            return self._json(403, {"error": "forbidden_origin",
+                                    "message": "Origin 不在允许列表内"})
+
+        auth = self.headers.get("Authorization", "")
+        if not hmac.compare_digest(auth, f"Bearer {cfg.token}"):
+            LOG.warning("reject MCP unauthorized request from %s", self.address_string())
+            return self._json(
+                401,
+                {"error": "unauthorized", "message": "需要有效的 Bearer 凭证"},
+                {"WWW-Authenticate": 'Bearer realm="industrychain-studio"'},
+            )
+
+        ctype = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        if ctype != "application/json":
+            return self._json(
+                415,
+                {"error": "unsupported_media_type",
+                 "message": "Content-Type 必须是 application/json"},
+                {"Accept-Post": "application/json"},
+            )
+
+        pv = self.headers.get("MCP-Protocol-Version")
+        if pv is not None and pv.strip() not in mcp.PROTOCOL_VERSIONS:
+            return self._json(400, mcp._rpc_error(
+                None, -32600,
+                f"Unsupported MCP-Protocol-Version: {pv!r}; "
+                f"支持 {list(mcp.PROTOCOL_VERSIONS)}",
+            ))
+
+        length_header = self.headers.get("Content-Length")
+        if length_header is None:
+            return self._json(411, {
+                "error": "length_required",
+                "message": "缺少 Content-Length；本服务不接受 chunked 请求体",
+            })
+        try:
+            length = int(length_header)
+        except ValueError:
+            return self._json(400, {"error": "invalid_content_length"})
+        if length < 0:
+            return self._json(400, {"error": "invalid_content_length"})
+        if length > cfg.max_body_bytes:
+            return self._json(413, {
+                "error": "payload_too_large",
+                "message": f"请求体超过上限 {cfg.max_body_bytes} 字节",
+            })
+        body = self.rfile.read(length) if length else b""
+        if len(body) != length:
+            return self._json(400, mcp._rpc_error(None, -32700, "Parse error: 请求体不完整"))
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            return self._json(400, mcp._rpc_error(None, -32700, f"Parse error: {e}"))
+
+        actor = mcp.Actor(cfg.principal, cfg.allowed_seats)
+        if isinstance(payload, list):
+            if not payload:
+                return self._json(400, mcp._rpc_error(
+                    None, -32600, "Invalid Request: 空批量请求"))
+            responses = [r for r in (mcp.handle_message(cfg, actor, item) for item in payload)
+                         if r is not None]
+            if not responses:
+                return self._empty(202)
+            return self._json(200, responses)
+        if not isinstance(payload, dict):
+            return self._json(400, mcp._rpc_error(
+                None, -32600, "Invalid Request: 需要 JSON-RPC 消息或批量数组"))
+        response = mcp.handle_message(cfg, actor, payload)
+        if response is None:
+            return self._empty(202)
+        self._json(200, response)
+
     def do_POST(self):
         route = self.path.split("?")[0]
+        if route == "/mcp":
+            return self._handle_mcp_post()
         if route not in ("/api/verify", "/api/review"):
             return self._json(404, {"ok": False, "error": "未知接口"})
         try:
@@ -172,16 +299,62 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(500, {"ok": False, "error": f"写回成功但重建失败：{err}"})
         return self._json(200, {"ok": True, "message": message})
 
+    def _method_not_allowed(self) -> None:
+        route = self.path.split("?")[0]
+        if route in ("/mcp", "/health"):
+            allow = "POST" if route == "/mcp" else "GET"
+            return self._json(
+                405,
+                {"error": "method_not_allowed", "message": "请求方法不受支持"},
+                {"Allow": allow},
+            )
+        self.send_error(501, "Unsupported method")
+
+    do_PUT = _method_not_allowed
+    do_PATCH = _method_not_allowed
+    do_DELETE = _method_not_allowed
+    do_OPTIONS = _method_not_allowed
+
+
+class StudioHTTPServer(ThreadingHTTPServer):
+    """工作台服务端：静态前端 + 前端 API + MCP 共用一台监听进程。"""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, address: tuple[str, int], mcp_config: mcp.McpConfig | None = None,
+                 handler: type[Handler] = Handler):
+        self.mcp_config = mcp_config
+        self.started_monotonic = time.monotonic()
+        super().__init__(address, handler)
+
 
 def main() -> int:
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
+    logging.basicConfig(
+        level=logging.INFO,
+        stream=sys.stderr,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    try:
+        mcp_cfg = mcp.McpConfig.load()
+    except mcp.McpConfigError as e:
+        print(f"MCP 配置错误：{e}", file=sys.stderr)
+        return 1
     store.ensure_layout()
     if not (DIST / "index.html").exists():
         print(f"未找到 {DIST}/index.html，请先执行：make release ENV={config.ENV}")
         return 1
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    print(f"IndustryChain 本地服务  http://127.0.0.1:{port}")
+    srv = StudioHTTPServer(("127.0.0.1", port), mcp_config=mcp_cfg)
+    print(f"IndustryChain 工作台服务  http://127.0.0.1:{port}")
     print(f"环境: {config.describe()}")
+    if mcp_cfg is None:
+        print("MCP: 未配置凭证，/mcp 未启用（设置 IC_MCP_TOKEN / IC_MCP_TOKEN_FILE，"
+              "或在当前数据根创建 mcp/auth.json）")
+    else:
+        seats_label = ",".join(mcp_cfg.allowed_seats) or "只读"
+        print(f"MCP: http://127.0.0.1:{port}/mcp（主体 {mcp_cfg.principal}；写席位 {seats_label}）")
+        print(f"健康检查: http://127.0.0.1:{port}/health")
     if config.ENV == "prod" and not config.prod_write_allowed():
         print("核验写回已禁用（prod 策展数据只读）。写判断请带 IC_ALLOW_PROD_WRITE=1 启动。")
     print("仅监听 127.0.0.1；Ctrl+C 结束")
@@ -189,6 +362,8 @@ def main() -> int:
         srv.serve_forever()
     except KeyboardInterrupt:
         print("\n已停止")
+    finally:
+        srv.server_close()
     return 0
 
 

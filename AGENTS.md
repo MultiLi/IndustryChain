@@ -6,17 +6,17 @@
 - 数据模型、字段、评分与完整硬规则：[docs/DATA.md](docs/DATA.md)
 - 环境、feature 沙盒、worktree、CI/CD 与交付：[docs/WORKFLOW.md](docs/WORKFLOW.md)
 - 内容席位操作 skill：`.workbuddy/skills/industrychain-content*`
-- 机器可读命令、枚举与字段归属：`python3 -m ic.desk agent --json`
+- 内容席位交界面：Studio 服务端前端 + MCP（`POST /mcp`，工具 `studio_*`）；协议/凭证/工具契约见 [docs/MCP.md](docs/MCP.md)
 
 ## 第一步：确认角色、席位与动作
 
 | 你要做什么 | 归属 | 入口 |
 |---|---|---|
 | 改代码、全局专家注册表（`experts/`）、领域包（`domains/`）、枚举、口径、能力实现、写守卫、前端、测试 | **产品／架构／研发一体化架构角色** | `docs/WORKFLOW.md` + `make ci` + git |
-| 核验能力依赖、能力元数据、技术侧观测、候选能力、缓冲参数 | 内容席位 **技术专家**（`technical`） | `goals --json --seat technical`；加载生产 skill；复核加载 review skill |
-| 核验能力持有、公司关系、份额、行研侧观测 | 内容席位 **行研专家**（`research`） | `goals --json --seat research`；加载生产 skill；复核加载 review skill |
-| 结构自洽复核与口径建议 | 内容席位 **宏观研究者**（`macro`） | `goals --json --seat macro`；只加载 review skill |
-| 对已有结论做独立复核 | 不是独立角色 | `reviewable ... --seat <席位>`，按 scope 资格提交 `review` |
+| 核验能力依赖、能力元数据、技术侧观测、候选能力、缓冲参数 | 内容席位 **技术专家**（`technical`） | MCP `studio_*` 工具（`studio_goals` 起步）；加载生产 skill；复核加载 review skill |
+| 核验能力持有、公司关系、份额、行研侧观测 | 内容席位 **行研专家**（`research`） | MCP `studio_*` 工具（`studio_goals` 起步）；加载生产 skill；复核加载 review skill |
+| 结构自洽复核与口径建议 | 内容席位 **宏观研究者**（`macro`） | MCP `studio_reviewable` / `studio_review`；只加载 review skill |
+| 对已有结论做独立复核 | 不是独立角色 | `studio_reviewable` 盲态任务，按 scope 资格提交 `studio_review` |
 
 **不确定就问，不要猜。** 混用是本项目最常见的事故来源：内容席位顺手改代码或跑 `make data`、
 架构角色直接写判断列、技术专家写 `share`、宏观做 `technical` 复核、用 `verify` 覆盖别人结论。
@@ -40,24 +40,28 @@
 
 ## 内容生产与复核的硬约束
 
-标准循环：`goals` → `next`／`show` → 检索原文 → `capture` → `verify --decision promote` → 自动发布。
-所有写命令显式声明席位（`--seat technical|research|macro` 或 `IC_SEAT`），并一律加 `--json`。
-完整命令、字段与示例见对应 skill 与 `python3 -m ic.desk agent --json`。
+标准循环：`studio_goals` → `studio_next`／`studio_show` → 检索原文 → `studio_capture` →
+`studio_verify`（`decision=promote`）→ 自动发布。内容侧对外只经 Studio 前端或 MCP 工具；
+写工具显式带 `seat`（`technical|research|macro`），并受 MCP 凭证席位授权 + 领域席位矩阵双重校验。
+工具 schema、字段归属与示例见对应 skill、MCP `tools/list` 与 [docs/MCP.md](docs/MCP.md)。
 
-- **先有原件再有结论。** `promote`（含 `--revise`）必须带 `--raw <raw_id>` 与能在该原件文本中
-  逐字找到的摘录；没有 raw、摘录对不上、原件被篡改或无法抽取文本一律拒绝。查不到原文用 `hold`。
-- **只补空列与追加。** `set` 只填本席位空列；已有值修改一律 `amend --reason ... --by ...`；
-  `append` 只用于 `status_log`／`state_vars`／`predictions`／`assumptions`／`buffers`；
-  新增结构数据走 `add`，候选判决走 `decide`。`reviews` 不可 amend，也不允许通用 `append`。
-- **复核只追加。** 复核前走 `reviewable` 盲态任务，不要调用 `show` 偷看原 verdict／note／摘录；
-  不同意用 `review --verdict challenge`，绝不改原结论、原核验人或原摘录。
-- **scope 资格固定。** `evidence`：技术／行研兼任；`technical`：仅技术且必须 `--specialty`（兼容别名 `--domain`）；
-  `structural`：仅宏观，专长可空。承重点（core ∪ 单点候选 ∪ sole）需要 ≥2 个不同 scope
+- **先有原件再有结论。** `studio_verify` 的 `promote`（含 `revise=true`）必须带 `raw` 与能在该原件
+  文本中逐字找到的 `excerpt`；没有 raw、摘录对不上、原件被篡改或无法抽取文本一律拒绝。查不到原文用 `hold`。
+- **只补空列与追加。** `studio_set` 只填本席位空列；已有值修改一律 `studio_amend`（带 `reason`，`by`
+  可留空由服务端绑定 principal）；`studio_append` 只用于 `status_log`／`state_vars`／`predictions`／
+  `assumptions`／`buffers`；新增结构数据走 `studio_add`，候选判决走 `studio_decide`。
+  `reviews` 不可 amend，也不允许通用 `studio_append`。
+- **复核只追加。** 复核前走 `studio_reviewable` 盲态任务，不要调用 `studio_show`（或按目标 row 翻
+  `studio_records`/原摘录）偷看原 verdict／note／摘录；不同意用 `studio_review` 的 `verdict=challenge`，
+  绝不改原结论、原核验人或原摘录。
+- **scope 资格固定。** `evidence`：技术／行研兼任；`technical`：仅技术且必须 `specialty`
+  （CLI 兼容别名 `--domain`）；`structural`：仅宏观，专长可空。承重点（core ∪ 单点候选 ∪ sole）需要 ≥2 个不同 scope
   且含至少 1 条 `structural`；覆盖不足只记 warning／欠账，不拦写。
-- **写回自动发布。** `verify`／`verify-batch`／`set`／`append`／`append-batch`／`add`／`amend`／
-  `decide`／`review` 成功后自动重建派生产物；批量连写可加 `--no-publish`，最后统一 `publish`。
-  发布只重建派生区，绝不写判断资产。
-- **直接编辑 SQLite 策展表被禁止**；读写一律经 `ic/store.py`／`ic/tables.py` 或工作台命令。
+- **写回自动发布。** `studio_verify`／`studio_verify_batch`／`studio_set`／`studio_append`／
+  `studio_append_batch`／`studio_add`／`studio_amend`／`studio_decide`／`studio_review`／
+  `studio_capture` 成功后默认自动重建派生产物；批量连写可传 `publish=false`，最后统一
+  `studio_publish`。发布只重建派生区，绝不写判断资产。
+- **直接编辑 SQLite 策展表被禁止**；读写一律经 Studio 服务端（MCP/前端，内部走 `ic/store.py`／`ic/tables.py`）。
 
 ## 架构角色
 

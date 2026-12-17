@@ -7,6 +7,8 @@
 与领域职责 `domains/<domain>/responsibilities.json`（判断槽位 → 专家类型 + competency、专长列表），
 由 `ic/seats.py` 供内容工作台与校验消费。领域与专家类型是 M:N：领域只引用专家，不复制专家定义；
 维护规则见 [EXPERTS.md](EXPERTS.md)。运行期 actor 指派（谁以哪类专家身份服务哪个领域）是后续控制面。
+内容侧对外只经 Studio 前端或服务端 MCP 工具（`studio_*`）；两者共用 `ic/studio.py` 应用层与
+`ic/content.py` 写回语义，协议与凭证见 [MCP.md](MCP.md)。
 原则与矩阵必须一致：改分工先改本文件，再改契约并跑门禁。席位权限不以职级划分，也没有上级覆盖下级结论的通道。
 
 一句话：**架构一条线（产品／架构／研发一体化）与内容三个专业席位（技术／行研／宏观）；
@@ -171,8 +173,8 @@ B3 的完成判据要硬：`role=primary` 这类标签在没有份额时是**不
 
 原则要落成可执行校验，不靠人记：
 
-1. 权限唯一来源是 `experts/<type>/profile.toml`（全局专家类型）与 `domains/<domain>/responsibilities.json`（领域职责，引用专家 id + competency）；`ic/seats.py` 编译生效矩阵并校验表／字段／条件归属（`state_vars.var`、`predictions.tier_basis`、`assumptions.tier`）与核验／复核资格。`ic/content.py` 与 `ic/desk.py` 不另维护一份权限表。
-2. 写命令必须显式 `--seat` 或 `IC_SEAT`；非法席位、越权字段、越权 scope、缺省 `--specialty`（兼容旧名 `--domain`）的 `technical` 复核都直接拒绝。
+1. 权限唯一来源是 `experts/<type>/profile.toml`（全局专家类型）与 `domains/<domain>/responsibilities.json`（领域职责，引用专家 id + competency）；`ic/seats.py` 编译生效矩阵并校验表／字段／条件归属（`state_vars.var`、`predictions.tier_basis`、`assumptions.tier`）与核验／复核资格。`ic/content.py`、`ic/studio.py`、`ic/mcp.py` 与 `ic/desk.py` 不另维护一份权限表。
+2. 写命令必须显式声明内容席位：MCP 写工具带 `seat`，CLI 用 `--seat` 或 `IC_SEAT`；MCP 凭证还须被授予该席位，非法席位、越权字段、越权 scope、缺省 `specialty`（CLI 旧名 `--domain`）的 `technical` 复核都直接拒绝。
 3. `reviews` 记录 `tier`、`scope`、`reviewer`、`reviewer_domain`（历史存储列名，语义是专长 specialty；`technical` 必填，`structural` 可空）等字段；`review` 只追加一行，不能修改任何判断字段。
 4. 统一判断投影消费队列 decision、结构表 `last_verified` 与 `reviews`，供 `status`、`goals`、`reviewable`、校验与页面导出共用；承重欠账 = 未覆盖 `≥2 个不同 scope 且含 structural` 的承重点数。
 5. `graph.validate` 输出复核欠账 warning；`status` 输出欠账计数；写回与复核自动发布派生产物。以上都只 warning／报数，不拦写。

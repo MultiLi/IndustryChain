@@ -125,7 +125,7 @@ priority = 层权重（能力依赖 +1000 / 能力持有 +500 / 公司关系 +0�
 能力依赖由 `capability.seed_candidates` 启动：从现有公司关系边的 `item` 抽取候选能力，
 **只提议不落库**，输出 `data/store.sqlite#capability_candidates`，由人做接受/合并/拆分/拒绝的判断。
 判决落点写在各行的 `capability_id` 或 `merge_into`；重跑只保留人工字段，不会覆盖判断。
-实时判决进度、缺理由的行数看 `ic.desk status`，不写死在文档里。
+实时判决进度、缺理由的行数看 Studio MCP 的 `studio_status` 或兼容命令 `ic.desk status`，不写死在文档里。
 
 ## 规则（硬约束）
 
