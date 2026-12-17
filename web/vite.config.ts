@@ -6,7 +6,7 @@ import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 
 // 环境与数据根跟随 IC_ENV / IC_DATA_ROOT / IC_TEST_SANDBOX，与 ic/config.py 保持同一套规则。
-// 数据在代码仓之外（~/WorkBuddy/IndustryChain-data/）：prod 固定 prod/；
+// 数据在代码仓之外（IC_DATA_ROOT 可覆盖）：prod 固定 prod/；
 // test 是 test/<sandbox-id>/，每个 feature 独立，构建产物也落在该沙盒内。
 const ENVS = ['prod', 'test'] as const
 const env = (process.env.IC_ENV ?? 'prod').trim() || 'prod'

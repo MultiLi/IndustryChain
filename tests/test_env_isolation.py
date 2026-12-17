@@ -7,7 +7,7 @@
   4. 代码与契约不分环境——否则 framework 校验抓不到漂移
 
 **本文件只在 hermetic 临时 IC_DATA_ROOT 中运行**（make test / make ci 自动设置），
-绝不写真实 `~/WorkBuddy/IndustryChain-data`。若有人直接跑 unittest 且未设置
+绝不写真实数据根。若有人直接跑 unittest 且未设置
 IC_DATA_ROOT，整组跳过。
 """
 from __future__ import annotations

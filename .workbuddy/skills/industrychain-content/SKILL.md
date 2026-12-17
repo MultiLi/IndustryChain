@@ -76,4 +76,5 @@ python3 -m ic.desk status --json                     # 统一投影：核验进�
 - 校验报错且原因在代码／口径而非数据，或发现排序规则不合理
 - 需要新增一个专业席位、修改 `schema/seats.json` 或权限矩阵
 
-详细命令契约见 `AGENTS.md`；分工与复核尺度见 `docs/COLLAB.md`。
+完整命令、字段与示例由 `python3 -m ic.desk agent --json` 与生产 skill 提供；
+入口约束见 `AGENTS.md`，分工与复核尺度见 `docs/COLLAB.md`。

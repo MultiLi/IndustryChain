@@ -85,6 +85,28 @@ def _repo_slug() -> str:
     return f"{m.group(1)}/{m.group(2)}"
 
 
+def _require_gh() -> None:
+    """CD 通过 gh 查询精确 commit 的 GitHub CI 结果；缺失/未登录应立刻失败。"""
+    exe = shutil.which("gh")
+    if not exe:
+        raise SystemExit(
+            "CD 需要 GitHub CLI（gh）查询精确 commit 的 CI 状态：未找到 gh。\n"
+            "  请先安装 gh 并执行 `gh auth login`，再重跑 `make cd`。"
+        )
+    try:
+        r = subprocess.run([exe, "auth", "status"], capture_output=True, text=True,
+                           check=False, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise SystemExit(f"CD 无法执行 `gh auth status`：{e}") from None
+    if r.returncode != 0:
+        detail = (r.stderr or r.stdout or "").strip().splitlines()
+        hint = f"\n  {detail[0]}" if detail else ""
+        raise SystemExit(
+            "CD 需要已登录的 GitHub CLI（gh）：`gh auth status` 未通过，"
+            f"请先执行 `gh auth login`。{hint}"
+        )
+
+
 def _preflight_branch() -> tuple[str, str]:
     branch = _git_out("rev-parse", "--abbrev-ref", "HEAD")
     if branch != "main":
@@ -108,6 +130,18 @@ def _preflight_branch() -> tuple[str, str]:
     return old_head, target
 
 
+def _pick_ci_run(runs: list[dict], sha: str) -> dict | None:
+    """从 workflow runs 中选出目标 commit 的 push/main 最新一次运行。"""
+    candidates = [
+        x for x in runs
+        if isinstance(x, dict) and x.get("head_sha") == sha
+        and x.get("event") == "push" and x.get("head_branch") == "main"
+    ]
+    if not candidates:
+        return None
+    return sorted(candidates, key=lambda x: str(x.get("created_at", "")))[-1]
+
+
 def _wait_ci_green(slug: str, sha: str, wait_seconds: int) -> dict:
     deadline = time.monotonic() + wait_seconds
     last = "尚未查询"
@@ -122,14 +156,16 @@ def _wait_ci_green(slug: str, sha: str, wait_seconds: int) -> dict:
             runs: list[dict] = []
         else:
             try:
-                runs = json.loads(r.stdout).get("workflow_runs", [])
+                payload = json.loads(r.stdout)
+                runs = payload.get("workflow_runs", []) if isinstance(payload, dict) else []
             except json.JSONDecodeError:
                 runs = []
                 last = "gh api 返回不是合法 JSON"
-            runs = [x for x in runs if x.get("head_sha") == sha
-                    and x.get("event") == "push" and x.get("head_branch") == "main"]
-        if runs:
-            run = sorted(runs, key=lambda x: x.get("created_at", ""))[-1]
+            if not isinstance(runs, list):
+                runs = []
+                last = "gh api 返回的 workflow_runs 不是数组"
+        run = _pick_ci_run(runs, sha) if runs else None
+        if run is not None:
             status, conclusion = run.get("status"), run.get("conclusion")
             if status == "completed":
                 if conclusion == "success":
@@ -195,12 +231,16 @@ def _append_stage_runs(stage_base: Path, prod_base: Path) -> None:
 
 def _promote(stage_base: Path, prod_base: Path, backup_dir: Path) -> None:
     backup_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("derived", "web-public", "web-dist"):
-        live = prod_base / name
-        if live.exists():
-            shutil.move(str(live), str(backup_dir / name))
-        shutil.move(str(stage_base / name), str(live))
-    _append_stage_runs(stage_base, prod_base)
+    try:
+        for name in ("derived", "web-public", "web-dist"):
+            live = prod_base / name
+            if live.exists():
+                shutil.move(str(live), str(backup_dir / name))
+            shutil.move(str(stage_base / name), str(live))
+        _append_stage_runs(stage_base, prod_base)
+    except BaseException:
+        _rollback_artifacts(prod_base, backup_dir)
+        raise
 
 
 def _rollback_artifacts(prod_base: Path, backup_dir: Path) -> None:
@@ -371,6 +411,7 @@ def main() -> int:
     slug = _repo_slug()
     wait_seconds = int(os.environ.get("IC_CD_WAIT_SECONDS", "900"))
     print(f"远端 main：{target[:7]}（本地 {old_head[:7]}）", flush=True)
+    _require_gh()
     ci = _wait_ci_green(slug, target, wait_seconds)
     print(f"✔ GitHub CI 已通过：run={ci['url']}", flush=True)
 
@@ -395,7 +436,7 @@ def main() -> int:
     stage_base = _prepare_stage(stage_root)
     try:
         _build_stage(stage_root)
-    except SystemExit:
+    except BaseException:
         shutil.rmtree(stage_root, ignore_errors=True)
         raise
 

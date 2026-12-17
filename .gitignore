@@ -1,4 +1,4 @@
-# 数据与产物已移出代码仓，落在 ~/WorkBuddy/IndustryChain-data/<env>/（IC_DATA_ROOT 可覆盖）。
+# 数据与产物已移出代码仓，落在 <IC_DATA_ROOT>/<env>/（数据根默认值见 ic/config.py）。
 # 下面这些规则是**防回流**用的：若有人按旧习惯在仓内建了 data/ 或跑出 web/dist，
 # 不应被误提交。正常流程不会在仓内产生它们。
 data/

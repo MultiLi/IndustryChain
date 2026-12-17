@@ -12,6 +12,10 @@ class ClassifyByChangedPaths(unittest.TestCase):
                                  ".workbuddy/skills/industrychain-content/SKILL.md"])
         self.assertEqual(f, {"backend": False, "web": False})
 
+    def test_other_non_code_files_also_skip_heavy_gates(self):
+        f = ci_changes.classify(["./LICENSE", ".gitignore", "docs/DATA.md", "docs/ROADMAP.md"])
+        self.assertEqual(f, {"backend": False, "web": False})
+
     def test_backend_files_trigger_backend_only(self):
         for p in ("ic/content.py", "tools/sandbox.py", "tests/test_raw.py",
                   "capabilities.toml", ".githooks/pre-commit"):
