@@ -21,6 +21,11 @@ class ClassifyByChangedPaths(unittest.TestCase):
                   "capabilities.toml", ".githooks/pre-commit"):
             self.assertEqual(ci_changes.classify([p]), {"backend": True, "web": False}, p)
 
+    def test_expert_registry_changes_trigger_backend_only(self):
+        for p in ("experts/registry.toml", "experts/technical/profile.toml",
+                  "experts/research/playbook.md"):
+            self.assertEqual(ci_changes.classify([p]), {"backend": True, "web": False}, p)
+
     def test_web_files_trigger_web_only(self):
         for p in ("web/src/App.tsx", "web/vite.config.ts", "web/package-lock.json"):
             self.assertEqual(ci_changes.classify([p]), {"backend": False, "web": True}, p)
@@ -48,7 +53,7 @@ class ForbiddenDataPaths(unittest.TestCase):
 
     def test_source_docs_and_tests_are_allowed(self):
         for p in ("ic/config.py", "tools/cd.py", "tests/test_raw.py", "docs/WORKFLOW.md",
-                  "web/src/App.tsx", "domains/ai-compute/seats.json", "capabilities.toml"):
+                  "web/src/App.tsx", "domains/ai-compute/responsibilities.json", "capabilities.toml"):
             self.assertFalse(ci_changes.is_forbidden_path(p), p)
 
 

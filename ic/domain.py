@@ -1,12 +1,13 @@
 """领域包（Domain Pack）加载。
 
 领域包是仓内契约，不是用户数据：它描述一个领域的词表、规则权重、口径说明、
-席位矩阵与合成种子。内核代码与表结构保持领域无关，同一份代码通过 `IC_DOMAIN`
+职责矩阵（只引用全局 `experts/` 的专家类型与 competency）与合成种子。
+内核代码与表结构保持领域无关，同一份代码通过 `IC_DOMAIN`
 加载不同领域包；数据在仓外，一个数据实例只绑定一个领域包（见 config 的守卫）。
 
 边界：
 - 可配置：领域词表取值与标签、分层权重、核验优先级权重、证据分桶、非流边类型、
-  硬依赖/软关系分类、唯一来源角色、口径说明、来源提示与席位矩阵。
+  硬依赖/软关系分类、唯一来源角色、口径说明、来源提示、专长列表与领域职责矩阵。
 - 内核稳定：六类知识层 id 与表结构、review 流程动作、append-only/原件锚定/
   prod 只读等证据纪律。改这些是内核变更，必须随代码与测试走。
 """
@@ -19,7 +20,7 @@ from pathlib import Path
 
 from . import config
 
-PACK_FILES = ("pack.toml", "enums.json", "framework.json", "seats.json")
+PACK_FILES = ("pack.toml", "enums.json", "framework.json", "responsibilities.json")
 REQUIRED_FIELDS = {"id": str, "name": str, "version": int, "description": str}
 
 
@@ -73,6 +74,11 @@ def framework() -> dict:
     return _load_json("framework.json")
 
 
+def responsibilities() -> dict:
+    """领域职责矩阵：判断槽位 -> 全局专家类型 + competency（不复制专家定义）。"""
+    return _load_json("responsibilities.json")
+
+
 def buckets() -> dict:
     return framework()["buckets"]
 
@@ -87,7 +93,7 @@ def seed() -> dict:
 
 
 def fingerprint() -> str:
-    """推理相关契约的内容指纹：pack/enums/framework/seats。写入 runs.jsonl 便于归因。"""
+    """领域包内容指纹：pack/enums/framework/responsibilities。全局专家注册表另有指纹。"""
     h = hashlib.sha256()
     for name in PACK_FILES:
         path: Path = config.DOMAIN_DIR / name

@@ -25,7 +25,7 @@ export default function ReviewView({ data, local, onSaved }: Props) {
     scope: 'evidence' as ReviewScope,
     verdict: 'uphold' as ReviewVerdict,
     reviewer: '',
-    domain: '',
+    specialty: '',
     reason: '',
   })
 
@@ -69,7 +69,7 @@ export default function ReviewView({ data, local, onSaved }: Props) {
       scope: needStructural ? 'structural' : 'evidence',
       verdict: 'uphold',
       reviewer: '',
-      domain: '',
+      specialty: '',
       reason: '',
     })
   }
@@ -79,8 +79,8 @@ export default function ReviewView({ data, local, onSaved }: Props) {
       setMsg('复核人与理由必填。')
       return
     }
-    if (draft.scope === 'technical' && !draft.domain.trim()) {
-      setMsg('technical scope 必须填写领域（例如 memory / foundry）。')
+    if (draft.scope === 'technical' && !draft.specialty.trim()) {
+      setMsg('technical scope 必须填写专长 specialty（例如 memory / foundry）。')
       return
     }
     setBusy(true)
@@ -91,7 +91,7 @@ export default function ReviewView({ data, local, onSaved }: Props) {
       scope: draft.scope,
       verdict: draft.verdict,
       reviewer: draft.reviewer,
-      domain: draft.domain,
+      specialty: draft.specialty,
       reason: draft.reason,
     })
     setBusy(false)
@@ -249,12 +249,12 @@ export default function ReviewView({ data, local, onSaved }: Props) {
                             />
                           </label>
                           <label className="field">
-                            <span>领域（technical scope 必填）</span>
+                            <span>专长 specialty（technical scope 必填）</span>
                             <input
                               disabled={!local}
-                              value={draft.domain}
+                              value={draft.specialty}
                               placeholder="memory / foundry / equipment …"
-                              onChange={(e) => setDraft({ ...draft, domain: e.target.value })}
+                              onChange={(e) => setDraft({ ...draft, specialty: e.target.value })}
                             />
                           </label>
                         </div>

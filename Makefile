@@ -15,7 +15,7 @@
 #   - 运行时零第三方依赖，CI 只依赖 Python 本身 + 显式声明的 dev 工具。
 #   - 每次门禁在一次性 temp 数据根跑合成种子，不触碰真实 prod / feature 沙盒。
 #   - 每个 target 只做一件事，脚本是唯一实现，CI 不另写检查逻辑。
-#   - 环境只切数据与产物，不切代码与契约（domains/ capabilities.toml 共享）。
+#   - 环境只切数据与产物，不切代码与契约（experts/ domains/ capabilities.toml 共享）。
 
 PY      ?= python3
 RUFF    ?= $(shell command -v ruff 2>/dev/null || echo $(PY) -m ruff)

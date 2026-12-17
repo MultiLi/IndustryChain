@@ -3,7 +3,7 @@
 纯函数 classify(paths) 方便单测；CLI 供 GitHub Actions 使用。
 
 分类（按需触发）：
-  - backend：ic/ tools/ tests/ domains/ capabilities.toml pyproject.toml Makefile
+  - backend：ic/ tools/ tests/ domains/ experts/ capabilities.toml pyproject.toml Makefile
              .githooks/ .github/workflows/
   - web：    web/ 以及会影响前端构建/契约的 domains/ Makefile .github/workflows/
   - full：   Makefile .github/workflows/ domains/（以及 pyproject.toml 对安装的影响）
@@ -29,7 +29,8 @@ ZERO_SHA = "0" * 40
 
 FULL_PREFIXES = (".github/workflows/", "domains/")
 FULL_FILES = {"Makefile", "pyproject.toml"}
-BACKEND_PREFIXES = ("ic/", "tools/", "tests/", "domains/", ".githooks/", ".github/workflows/")
+BACKEND_PREFIXES = ("ic/", "tools/", "tests/", "domains/", "experts/",
+                    ".githooks/", ".github/workflows/")
 BACKEND_FILES = {"capabilities.toml", "pyproject.toml", "Makefile"}
 WEB_PREFIXES = ("web/", "domains/")
 WEB_FILES = {"Makefile", "pyproject.toml"}

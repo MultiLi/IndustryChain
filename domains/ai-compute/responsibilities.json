@@ -1,0 +1,158 @@
+{
+  "version": 1,
+  "experts_registry_version": 1,
+  "specialties": [
+    "equipment",
+    "material",
+    "substrate",
+    "foundry",
+    "osat",
+    "memory",
+    "design",
+    "eda_ip",
+    "interconnect",
+    "system",
+    "thermal_power",
+    "cloud",
+    "model",
+    "utility"
+  ],
+  "table_owners": {
+    "nodes": {
+      "research": "research.company_relation"
+    },
+    "edges": {
+      "research": "research.company_relation"
+    },
+    "shadow_edges": {
+      "research": "research.company_relation"
+    },
+    "buffers": {
+      "technical": "tech.buffers"
+    },
+    "capabilities": {
+      "technical": "tech.capability_definition"
+    },
+    "capability_edges": {
+      "technical": "tech.dependency_relation"
+    },
+    "capability_holders": {
+      "research": "research.holder_share"
+    },
+    "status_log": {
+      "research": "research.company_relation"
+    },
+    "state_vars": {
+      "technical": "tech.capacity_metrics",
+      "research": "research.market_metrics"
+    },
+    "predictions": {
+      "technical": "tech.forecast_assumption",
+      "research": "research.forecast_assumption"
+    },
+    "assumptions": {
+      "technical": "tech.forecast_assumption",
+      "research": "research.forecast_assumption"
+    }
+  },
+  "public_fields": [
+    "source_expect",
+    "note"
+  ],
+  "public_field_owners": {
+    "technical": "tech.public_annotation",
+    "research": "research.public_annotation"
+  },
+  "field_overrides": {
+    "edges.subst_level": {
+      "technical": "tech.substitution_cycle"
+    },
+    "edges.alt_suppliers": {
+      "technical": "tech.substitution_cycle"
+    },
+    "capability_edges.verifiability": {
+      "research": "research.evidence_verifiability"
+    }
+  },
+  "conditional": {
+    "state_vars": {
+      "column": "var",
+      "owners": {
+        "capacity": {
+          "technical": "tech.capacity_metrics"
+        },
+        "utilization": {
+          "technical": "tech.capacity_metrics"
+        },
+        "lead_time": {
+          "technical": "tech.capacity_metrics"
+        },
+        "yield": {
+          "technical": "tech.capacity_metrics"
+        },
+        "qualification": {
+          "technical": "tech.capacity_metrics"
+        },
+        "price": {
+          "research": "research.market_metrics"
+        },
+        "capex": {
+          "research": "research.market_metrics"
+        },
+        "inventory": {
+          "technical": "tech.capacity_metrics",
+          "research": "research.market_metrics"
+        }
+      }
+    },
+    "predictions": {
+      "column": "tier_basis",
+      "owners": {
+        "capability": {
+          "technical": "tech.forecast_assumption"
+        },
+        "holder": {
+          "research": "research.forecast_assumption"
+        },
+        "company": {
+          "research": "research.forecast_assumption"
+        },
+        "state": {
+          "technical": "tech.forecast_assumption",
+          "research": "research.forecast_assumption"
+        }
+      }
+    },
+    "assumptions": {
+      "column": "tier",
+      "owners": {
+        "capability": {
+          "technical": "tech.forecast_assumption"
+        },
+        "holder": {
+          "research": "research.forecast_assumption"
+        },
+        "company": {
+          "research": "research.forecast_assumption"
+        },
+        "state": {
+          "technical": "tech.forecast_assumption",
+          "research": "research.forecast_assumption"
+        }
+      }
+    }
+  },
+  "actions": {
+    "verify": {
+      "capability": {
+        "technical": "tech.verify_capability"
+      },
+      "holder": {
+        "research": "research.verify_holder_company"
+      },
+      "company": {
+        "research": "research.verify_holder_company"
+      }
+    }
+  }
+}

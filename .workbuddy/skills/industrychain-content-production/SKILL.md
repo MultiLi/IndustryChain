@@ -12,7 +12,7 @@ agent_created: true
 
 ## 先确认席位
 
-分工原则见 `docs/COLLAB.md`，可执行权限矩阵见领域包 `domains/<domain>/seats.json`。席位三选一：
+分工原则见 `docs/COLLAB.md`；专家类型在全局 `experts/`，领域职责在 `domains/<domain>/responsibilities.json`，由 `ic/seats.py` 编译生效矩阵（见 `docs/EXPERTS.md`）。席位三选一：
 `technical` 技术专家、`research` 行研专家、`macro` 宏观研究者。**宏观研究者不写判断字段**；
 若你的任务是写数据，只可能是 `technical` 或 `research`。
 
@@ -188,7 +188,7 @@ python3 -m ic.desk state hbm --var capacity --json
 
 ## 不要做
 
-- ✗ 改 `ic/` `tools/` `tests/` `web/` `domains/` `capabilities.toml`、口径、枚举或优先级公式
+- ✗ 改 `ic/` `tools/` `tests/` `web/` `experts/` `domains/` `capabilities.toml`、口径、枚举或优先级公式
 - ✗ 跑 `make ci` / `make data` / `make build` / `python3 -m ic run`；`make preview` 可以
 - ✗ 直接编辑 `data/store.sqlite` 的策展表；✗ 手改 `raw/` 里的原件或 meta（只能用 `capture` 落原件）
 - ✗ 写其他席位拥有的字段／表，或混用 `verify` 表达异议

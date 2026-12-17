@@ -3,8 +3,11 @@
 本文件是项目**分工、席位归属与复核尺度的原则真源**。它回答「谁可以做什么判断、谁能复核什么」；
 命令、环境与交付流程见 `docs/WORKFLOW.md`，各角色的操作入口见 `AGENTS.md`。
 
-可执行的权限矩阵在领域包 `domains/<domain>/seats.json`，由 `ic/seats.py` 供内容工作台与校验消费。
-原则与矩阵必须一致：改分工先改本文件，再改矩阵并跑门禁。席位权限不以职级划分，也没有上级覆盖下级结论的通道。
+可执行的权限由两层仓内契约编译：全局专家类型注册表 `experts/`（方法、动作、复核资格、competency 与通用 playbook）
+与领域职责 `domains/<domain>/responsibilities.json`（判断槽位 → 专家类型 + competency、专长列表），
+由 `ic/seats.py` 供内容工作台与校验消费。领域与专家类型是 M:N：领域只引用专家，不复制专家定义；
+维护规则见 [EXPERTS.md](EXPERTS.md)。运行期 actor 指派（谁以哪类专家身份服务哪个领域）是后续控制面。
+原则与矩阵必须一致：改分工先改本文件，再改契约并跑门禁。席位权限不以职级划分，也没有上级覆盖下级结论的通道。
 
 一句话：**架构一条线（产品／架构／研发一体化）与内容三个专业席位（技术／行研／宏观）；
 核验生产结论，复核是按 `scope`  qualification 的盲态独立再取证，不是独立角色。**
@@ -13,7 +16,7 @@
 
 | 纵轴 | 席位 | 拥有 | 完成判据 | 硬禁令 |
 |---|---|---|---|---|
-| 架构 | **产品／架构／研发一体化** | 产品口径、代码（`ic/` `tools/` `tests/`）、`domains/` 领域包与枚举、能力实现、写守卫、前端 | `make ci` 全绿 + 产物幂等 | **不写任何判断列**；不代替内容席位填数据 |
+| 架构 | **产品／架构／研发一体化** | 产品口径、代码（`ic/` `tools/` `tests/`）、`experts/` 全局专家注册表、`domains/` 领域包与枚举、能力实现、写守卫、前端 | `make ci` 全绿 + 产物幂等 | **不写任何判断列**；不代替内容席位填数据 |
 | 内容 | **技术专家**（`technical`） | 能力依赖、技术判断、替代周期、缓冲参数；详见下方归属 | 一手披露 + 替代周期有区间 | 不写 `share` / `share_basis` / `strength` / `strength_basis`；不写能力持有的份额 |
 | 内容 | **行研专家**（`research`） | 能力持有、公司关系、份额与来源可核验性；详见下方归属 | A/B 级披露 + basis 成对 | 不写能力依赖的技术字段与缓冲参数 |
 | 内容 | **宏观研究者**（`macro`） | `structural` 复核与口径建议；不直接写判断字段 | 按结构尺度封闭清单给意见；口径问题反馈架构 | 不直接写任何判断列，不改派生规则；不得做 `evidence` / `technical` 复核；不判技术细节 |
@@ -39,6 +42,10 @@
 
 ## 席位归属
 
+> 专家类型的**方法、动作与复核资格**是全局的（`experts/<type>/profile.toml`）；
+> 以下「谁写哪些判断」是默认领域 `ai-compute` 在 `responsibilities.json` 中的归属，其他领域包可不同，
+> 但必须引用全局已注册的专家类型与 competency。
+
 ### 技术专家（`technical`）
 
 - **能力依赖**：`capabilities` 的元数据与 `spec`；`capability_edges` 的能力边（含 `alt_capabilities`、`lead_time_months` 等）；能力边的新增与修订。
@@ -49,7 +56,7 @@
 - **状态观测**：`state_vars` 中 `var` 为 `capacity`、`utilization`、`lead_time`、`yield`、`qualification` 的登记与修订；`inventory` 与行研共写。
 - **预测与假设**：`predictions.tier_basis=capability`、`assumptions.tier=capability`；`tier=state` 与行研共写。
 - **核验**：负责 `capability` 层的核验；`evidence` 等级与 `verify_by` 随能力核验席（技术）。
-- **复核资格**：`scope=evidence` 与 `scope=technical`；`technical` 必须填 `--domain`（如 `memory`、`foundry`）。
+- **复核资格**：`scope=evidence` 与 `scope=technical`（全局 profile）；`technical` 必须填 `--specialty`（兼容别名 `--domain`，如 `memory`、`foundry`，取自领域包 `specialties`）。
 
 ### 行研专家（`research`）
 
@@ -95,7 +102,7 @@
 | scope | 挡住什么错 | 谁有资格 |
 |---|---|---|
 | `evidence` | 数字与原文不符、口径错配、摘录张冠李戴、来源等级与实质不符 | 能读披露原文的技术／行研席位兼任；**不需要专家头衔** |
-| `technical` | 工艺上不可能、替代周期判错、把「能做」当「在量产」、孤源判断错误 | 该领域技术专家（`--domain` 必填） |
+| `technical` | 工艺上不可能、替代周期判错、把「能做」当「在量产」、孤源判断错误 | 该领域技术专家（`--specialty` 必填） |
 | `structural` | 结构不自洽、与已核结论冲突、结论强度超证据等级 | 宏观研究者（`domain` 可空） |
 
 `evidence` 是来源等级，不是核对动作。C 级来源可以既真实又不足格；A 级 10-K 也可以被引错口径（投片当位元）。判了等级不等于对过数字。
@@ -164,9 +171,9 @@ B3 的完成判据要硬：`role=primary` 这类标签在没有份额时是**不
 
 原则要落成可执行校验，不靠人记：
 
-1. `domains/<domain>/seats.json` 是唯一席位权限矩阵；`ic/seats.py` 校验表／字段／条件归属（`state_vars.var`、`predictions.tier_basis`、`assumptions.tier`）与核验／复核资格。`ic/content.py` 与 `ic/desk.py` 不另维护一份权限表。
-2. 写命令必须显式 `--seat` 或 `IC_SEAT`；非法席位、越权字段、越权 scope、缺省 `--domain` 的 `technical` 复核都直接拒绝。
-3. `reviews` 记录 `tier`、`scope`、`reviewer`、`reviewer_domain`（`technical` 必填，`structural` 可空）等字段；`review` 只追加一行，不能修改任何判断字段。
+1. 权限唯一来源是 `experts/<type>/profile.toml`（全局专家类型）与 `domains/<domain>/responsibilities.json`（领域职责，引用专家 id + competency）；`ic/seats.py` 编译生效矩阵并校验表／字段／条件归属（`state_vars.var`、`predictions.tier_basis`、`assumptions.tier`）与核验／复核资格。`ic/content.py` 与 `ic/desk.py` 不另维护一份权限表。
+2. 写命令必须显式 `--seat` 或 `IC_SEAT`；非法席位、越权字段、越权 scope、缺省 `--specialty`（兼容旧名 `--domain`）的 `technical` 复核都直接拒绝。
+3. `reviews` 记录 `tier`、`scope`、`reviewer`、`reviewer_domain`（历史存储列名，语义是专长 specialty；`technical` 必填，`structural` 可空）等字段；`review` 只追加一行，不能修改任何判断字段。
 4. 统一判断投影消费队列 decision、结构表 `last_verified` 与 `reviews`，供 `status`、`goals`、`reviewable`、校验与页面导出共用；承重欠账 = 未覆盖 `≥2 个不同 scope 且含 structural` 的承重点数。
 5. `graph.validate` 输出复核欠账 warning；`status` 输出欠账计数；写回与复核自动发布派生产物。以上都只 warning／报数，不拦写。
 6. **原件门禁。** `capture`（技术／行研可做）把原文原始字节不可变地存入 `raw/<raw_id>/`（内容哈希寻址 + `meta.json`），原件或 `meta` 被改动会被哈希发现。`promote` 必须引用存在的 raw 且摘录逐字可在其中找到（只做空白/不可见字符归一化）；缺失、对不上、无法抽取文本（扫描件/需密码 PDF、其它二进制）一律在写任何判断前拒绝；有文本层的 PDF 与其他文本原件同等可用（pdftotext 或 macOS PDFKit 抽取）。`evidence_links` append-only；`note` 保留摘要与 raw id 供人读。
@@ -174,7 +181,7 @@ B3 的完成判据要硬：`role=primary` 这类标签在没有份额时是**不
 ## 不做什么
 
 - **不按职级分层。** 上级不覆盖下级结论；修订已有 promote 结论须由对应核验席显式 `verify --revise` 并附新证据。
-- **不为 14 个领域各写一份角色文档。** 分层落在项目级 skill 与封闭 scope 清单里，领域是 `nodes.layer` 的标签，不是一叠会漂移的说明书。
+- **不为 14 个领域各写一份角色文档。** 专家类型只有一份全局 profile + 通用 playbook；领域差异落各自的 `responsibilities.json`、领域 `playbooks/<type>.md` 与 `sources.toml`；没有独到战术就不写。
 - **不回填存量复核。** 没有历史复核的位置保持空，欠账按当前数据现算；不回填就是造数据。
 - **不承诺「每个内容点 ≥2 角色」。** 承重点要求 ≥2 个不同 scope 且含 `structural`，其余单尺度 + 抽检。
 - **不把复核做成修改原结论的后门。** 原结论只由核验席的新核验更新，复核永远 append-only。

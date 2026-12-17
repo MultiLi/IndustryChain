@@ -15,11 +15,13 @@
 
 所有子命令支持 `--json`，输出统一信封 `{"ok", "command", "data"|"error"}`。
 写命令必须显式声明内容席位：`--seat technical|research|macro` 或环境变量 `IC_SEAT`；
-字段、表、行与复核 scope 的合法性由 领域包 seats.json（domains/<domain>/seats.json） + ic/seats.py 校验。
+字段、表、行与复核 scope 的合法性由全局 experts/ 注册表 + 领域职责
+responsibilities.json 经 ic/seats.py 编译校验。
 
 ## 边界
 
-- 职责原则真源是 docs/COLLAB.md；可执行权限矩阵唯一落点是 领域包 seats.json（domains/<domain>/seats.json）。
+- 职责原则真源是 docs/COLLAB.md；专家类型定义在 experts/<type>/profile.toml，
+  领域职责在 domains/<domain>/responsibilities.json，生效矩阵由 ic/seats.py 编译。
 - 产品／架构／研发一体化角色负责代码、领域包（domains/）、枚举、口径、能力实现、写守卫、前端、测试；
   内容席位只写归属自己的判断数据，不跑能力、不构建前端、不改契约。
 - 写回（含 review）默认自动发布派生产物；发布白名单只允许输出落在派生区的能力，不写判断资产。
@@ -47,7 +49,7 @@ BRIEF = f"""\
 内容工作台 · IndustryChain
 环境：{config.describe()}
 
-分工原则见 docs/COLLAB.md；可执行权限矩阵见 领域包 seats.json（domains/<domain>/seats.json）。
+分工原则见 docs/COLLAB.md；专家定义见 experts/，领域职责见 domains/<domain>/responsibilities.json。
 内容侧三个席位：technical（技术专家）、research（行研专家）、macro（宏观研究者）。
 写命令必须显式声明席位：--seat technical|research|macro，或设置 IC_SEAT。
 
@@ -72,7 +74,7 @@ BRIEF = f"""\
   python3 -m ic.desk reviewable 5 --json --seat macro
   python3 -m ic.desk review CE38 --tier capability --scope structural \\
       --verdict challenge --reason '<为什么质疑>' --reviewer <复核人> --seat macro --json
-  复核 scope：evidence（任何内容席位）| technical（技术专家，须 --domain）| structural（宏观研究者）。
+  复核 scope：evidence（任何内容席位）| technical（技术专家，须 --specialty）| structural（宏观研究者）。
   提交前不要用 show 查看原核验人的 note/verdict；reviewable 只给盲态任务信息。
 
 写回与发布：
@@ -209,7 +211,8 @@ def _owned_state_count(seat: str) -> int:
 def goals() -> list[dict]:
     """按内容席位给出目标、实时缺口、命令、完成判据与禁令。
 
-    权限与归属来自 领域包 seats.json（domains/<domain>/seats.json）；复核待办来自统一判断投影。
+    权限与归属来自 experts/ 全局专家注册表 + 领域包 responsibilities.json 编译的生效矩阵；
+    复核待办来自统一判断投影。
     """
     pending = _pending_rows()
     proj = judgment.projection()
@@ -403,7 +406,7 @@ def goals() -> list[dict]:
                 "python3 -m ic.desk reviewable 5 --json --seat technical",
                 "# 只读盲态任务；不要先用 show 看原核验人的 note/verdict/摘录",
                 "python3 -m ic.desk review <ref_id> --tier <capability|company> --scope technical "
-                "--domain <memory|foundry|...> --verdict <uphold|challenge|insufficient> "
+                "--specialty <memory|foundry|...> --verdict <uphold|challenge|insufficient> "
                 "--reason '<为什么>' --reviewer <你的标识> --seat technical --json",
             ],
             "done_when": "reviews 追加一条 scope=technical 的记录；原结论不被修改",
@@ -589,8 +592,8 @@ def agent_manifest() -> dict:
             {"cmd": "reviewable", "args": ["n?", "--seat"],
              "purpose": "盲态复核任务：按承重缺口与本席位资格筛选，不展示原 verdict/理由"},
             {"cmd": "review", "args": ["ref_id", "--tier", "--scope", "--verdict", "--reason",
-                                       "--reviewer", "--seat", "--domain", "--note", "--no-publish"],
-             "purpose": "追加 scope 复核意见：evidence 技术/行研；technical 技术专家且给域；"
+                                       "--reviewer", "--seat", "--specialty", "--note", "--no-publish"],
+             "purpose": "追加 scope 复核意见：evidence 技术/行研；technical 技术专家且给专长；"
                         "structural 宏观研究者。append-only，写完自动发布"},
             {"cmd": "set", "args": ["table", "row_id", "列=值 ...", "--seat", "--no-publish"],
              "purpose": "补空列；字段必须归本席位，默认且只能填空列，不覆盖已有值"},
@@ -622,6 +625,8 @@ def agent_manifest() -> dict:
             "review_scope": list(content.VALID_REVIEW_SCOPES),
         },
         "seat_matrix": seats.matrix(),
+        "specialties": seats.specialties(),
+        "expert_registry": seats.expert_profiles(),
         "writable_fields": {
             t: [
                 {**_field_spec(t, f),
@@ -795,7 +800,7 @@ def cmd_reviewable(a) -> int:
         f"  python3 -m ic.desk review <ref_id> --tier {picked[0]['tier']} --scope <scope> \\",
         "      --verdict <uphold|challenge|insufficient> --reason '<依据>' \\",
         f"      --reviewer <你的标识> --seat {seat} --json"
-        + (" --domain <领域>" if seat == "technical" else ""),
+        + (" --specialty <专长>" if seat == "technical" else ""),
     ]
     return _emit("reviewable", {"seat": seat, "total": len(all_items), "items": picked}, lines)
 
@@ -803,7 +808,7 @@ def cmd_reviewable(a) -> int:
 def cmd_review(a) -> int:
     return _run_write("review", lambda: content.review(
         a.tier, a.ref_id, a.verdict, a.reviewer, a.reason, a.note,
-        a.scope, a.domain, _seat_from(a)),
+        a.scope, a.specialty, _seat_from(a)),
         publish=not a.no_publish)
 
 
@@ -1472,7 +1477,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--verdict", required=True, choices=list(content.VALID_REVIEW_VERDICTS))
     p.add_argument("--reason", required=True, help="复核理由（必填）")
     p.add_argument("--reviewer", required=True, help="复核人标识")
-    p.add_argument("--domain", default="", help="复核人领域（technical scope 必填；枚举 layer）")
+    p.add_argument("--specialty", "--domain", dest="specialty", default="",
+                   help="复核专长（technical scope 必填；须属于领域包 specialties；--domain 为兼容别名）")
     p.add_argument("--note", default="")
 
     p = sub.add_parser("set", parents=[common, write_common],

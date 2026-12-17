@@ -2,7 +2,7 @@
 
 面向人与 agent 协作的本地开发、环境、沙盒、CI/CD、门禁与交付说明。
 **谁可以写什么判断、谁能做哪一种复核不看本文**：分工原则见 [COLLAB.md](COLLAB.md)，
-可执行席位矩阵见领域包 `domains/<domain>/seats.json`；数据模型与字段见 [DATA.md](DATA.md)。
+可执行权限由全局专家注册表 `experts/` 与领域职责 `domains/<domain>/responsibilities.json` 编译（[EXPERTS.md](EXPERTS.md)）；数据模型与字段见 [DATA.md](DATA.md)。
 
 核心约束：**数据在代码仓之外，代码仓只留代码与契约**。策展数据是判断资产，仓外存放让仓内任何操作
 （切分支、rebase、`git clean`、worktree 切换）都不可能碰到它。
@@ -33,7 +33,7 @@
 ```
 
 **环境是数据边界，不是安全边界。** test 沙盒里的结论不会回流 prod；代码与契约
-（`ic/`、`tools/`、`tests/`、`domains/`、`capabilities.toml`、`web/`）不分环境，两边共享同一份源码与契约。
+（`ic/`、`tools/`、`tests/`、`experts/`、`domains/`、`capabilities.toml`、`web/`）不分环境，两边共享同一份源码与契约。
 
 领域包契约在仓内 `domains/<domain>/`，由 `IC_DOMAIN` 选择（默认 `ai-compute`）；数据根的一个实例只绑定一个领域包，
 非默认领域必须显式指定独立的 `IC_DATA_ROOT`，否则配置加载即拒绝。可配置边界、新增领域与一致性测试见 [DOMAIN.md](DOMAIN.md)。
@@ -153,7 +153,7 @@ GitHub 已配置 `delete_branch_on_merge=true`，PR 合入后自动删除远端 
 
 `tests/test_env_isolation.py` 锁死：非法 `IC_ENV`（含已退役的 `dev`）被拒；prod 与各 `test/<id>`
 根互斥且在仓外；非法 sandbox id 被拒；prod 策展写入被拒而派生产物可写；test 沙盒可写；
-领域包（`domains/`）与 `capabilities.toml` 留在仓内且两环境共享。
+全局专家注册表（`experts/`）、领域包（`domains/`）与 `capabilities.toml` 留在仓内且两环境共享。
 
 ### CI：GitHub Actions（按改动路径精准触发）
 
@@ -162,7 +162,7 @@ GitHub 已配置 `delete_branch_on_merge=true`，PR 合入后自动删除远端 
 
 | 改动路径 | 触发 jobs |
 |---|---|
-| `ic/` `tools/` `tests/` `domains/` `capabilities.toml` `.githooks/` | `changes` + `hygiene` + `backend` + 聚合 `ci` |
+| `ic/` `tools/` `tests/` `domains/` `experts/` `capabilities.toml` `.githooks/` | `changes` + `hygiene` + `backend` + 聚合 `ci` |
 | `web/` | `changes` + `hygiene` + `web` + 聚合 `ci` |
 | `Makefile` `pyproject.toml` `domains/` `.github/workflows/` | `changes` + `hygiene` + `backend` + `web` + 聚合 `ci` |
 | 仅 `docs/` `README.md` `AGENTS.md` `.workbuddy/skills/`（及其它非代码路径） | `changes` + `hygiene` + 聚合 `ci`；`backend`／`web` 自动 skipped |
@@ -242,7 +242,7 @@ python3 -m tools.backup prune --keep 10
 
 ## 内容工作台（席位入口）
 
-分工原则与字段归属只在 [COLLAB.md](COLLAB.md)，机器可读权限只在领域包 `domains/<domain>/seats.json`；
+分工原则与字段归属只在 [COLLAB.md](COLLAB.md)，机器可读权限来自全局 `experts/` + 领域 `domains/<domain>/responsibilities.json`（见 [EXPERTS.md](EXPERTS.md)）；
 完整操作契约见 `AGENTS.md`、项目级 skill 与 `python3 -m ic.desk agent --json`。本文件不另抄权限表。
 内容工作台 `python3 -m ic.desk` 只做内容动作，不碰代码、领域包、口径与构建。
 

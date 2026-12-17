@@ -266,7 +266,7 @@ priority = 层权重（能力依赖 +1000 / 能力持有 +500 / 公司关系 +0�
 
 - `tier`：复核目标所在层（`capability` / `holder` / `company`）。
 - `scope`：复核尺度（`evidence` 一手核对／`technical` 技术判断／`structural` 结构自洽）。
-- `reviewer_domain`：复核人领域（`technical` scope 必填；`structural` 可空；枚举为产业领域 `layer`）。
+- `reviewer_domain`：历史存储列名，语义是复核专长 specialty（`technical` scope 必填；`structural` 可空；取值必须在当前领域包 `responsibilities.json.specialties` 中，且与 `layer` 枚举一致）。CLI 新参数 `--specialty`，`--domain` 为兼容别名。
 - `verdict`：`uphold` 维持｜`challenge` 质疑｜`insufficient` 证据不足。`review` 只追加、不改原核验记录；`--reason` 必填。
 - `reviews` 不可 amend，也不允许通过通用 `append` 写入；复核覆盖与欠账由统一判断投影现算，
   `graph.validate` 的复核欠账只出 warning，不拦写。

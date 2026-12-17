@@ -107,7 +107,7 @@ class ReviewPublishes(unittest.TestCase):
         out = io.StringIO()
         args = mock.Mock(tier="company", ref_id="E001", verdict="uphold",
                          reviewer="macro-1", reason="结构自洽", note="",
-                         scope="structural", domain="", no_publish=False,
+                         scope="structural", specialty="", no_publish=False,
                          seat_sub="macro", seat_top=None, json_sub=True)
         with mock.patch.object(desk, "JSON_MODE", True), \
                 mock.patch.object(desk, "_seat_from", return_value="macro"), \
@@ -128,7 +128,7 @@ class ReviewPublishes(unittest.TestCase):
         out = io.StringIO()
         args = mock.Mock(tier="company", ref_id="E001", verdict="uphold",
                          reviewer="r", reason="核对原文一致", note="",
-                         scope="evidence", domain="", no_publish=True,
+                         scope="evidence", specialty="", no_publish=True,
                          seat_sub="research", seat_top=None, json_sub=True)
         with mock.patch.object(desk, "JSON_MODE", True), \
                 mock.patch.object(desk, "_seat_from", return_value="research"), \

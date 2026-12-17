@@ -1,0 +1,44 @@
+# 专家类型：行研专家（方法定义，与领域无关；领域职责见各领域包 responsibilities.json）
+version = 1
+id = "research"
+name = "行研专家"
+owns = "能力持有、公司关系、份额与来源可核验性"
+writes = true
+actions = ["capture"]
+review_scopes = ["evidence"]
+review_scopes_requiring_specialty = []
+
+[[competencies]]
+id = "research.company_relation"
+name = "公司关系"
+desc = "公司节点、供货/订单/合作/股权等公司关系与状态变化；不描述物理能力本身。"
+
+[[competencies]]
+id = "research.holder_share"
+name = "能力持有与份额"
+desc = "谁具备某能力、角色（sole/primary/…）、份额与 share_basis。"
+
+[[competencies]]
+id = "research.market_metrics"
+name = "市场侧状态观测"
+desc = "价格、capex、库存等市场侧观测的口径与登记。"
+
+[[competencies]]
+id = "research.evidence_verifiability"
+name = "来源可核验性"
+desc = "跨层 verifiability 与证据等级：可查性、披露类型与来源强度。"
+
+[[competencies]]
+id = "research.forecast_assumption"
+name = "公司侧预测与假设"
+desc = "以能力持有或公司关系为依据的预测、承重假设与证伪条件。"
+
+[[competencies]]
+id = "research.public_annotation"
+name = "公共注释（行研侧）"
+desc = "补充 source_expect、note 等公共注释列，不因此获得他席判断列。"
+
+[[competencies]]
+id = "research.verify_holder_company"
+name = "持有/公司层核验"
+desc = "对 holder、company 层记录给出 promote/reject/hold 结论并锚定原件。"

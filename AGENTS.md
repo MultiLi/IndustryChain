@@ -2,7 +2,7 @@
 
 本文件是 agent 在本仓库的**入口契约**：只做角色分流与不可违反的约束。细节以真源为准：
 
-- 分工与复核原则：[docs/COLLAB.md](docs/COLLAB.md)；可执行权限矩阵：`domains/<domain>/seats.json`
+- 分工与复核原则：[docs/COLLAB.md](docs/COLLAB.md)；可执行权限：全局专家 `experts/` + 领域职责 `domains/<domain>/responsibilities.json`
 - 数据模型、字段、评分与完整硬规则：[docs/DATA.md](docs/DATA.md)
 - 环境、feature 沙盒、worktree、CI/CD 与交付：[docs/WORKFLOW.md](docs/WORKFLOW.md)
 - 内容席位操作 skill：`.workbuddy/skills/industrychain-content*`
@@ -12,7 +12,7 @@
 
 | 你要做什么 | 归属 | 入口 |
 |---|---|---|
-| 改代码、领域包（`domains/`）、枚举、口径、能力实现、写守卫、前端、测试 | **产品／架构／研发一体化架构角色** | `docs/WORKFLOW.md` + `make ci` + git |
+| 改代码、全局专家注册表（`experts/`）、领域包（`domains/`）、枚举、口径、能力实现、写守卫、前端、测试 | **产品／架构／研发一体化架构角色** | `docs/WORKFLOW.md` + `make ci` + git |
 | 核验能力依赖、能力元数据、技术侧观测、候选能力、缓冲参数 | 内容席位 **技术专家**（`technical`） | `goals --json --seat technical`；加载生产 skill；复核加载 review skill |
 | 核验能力持有、公司关系、份额、行研侧观测 | 内容席位 **行研专家**（`research`） | `goals --json --seat research`；加载生产 skill；复核加载 review skill |
 | 结构自洽复核与口径建议 | 内容席位 **宏观研究者**（`macro`） | `goals --json --seat macro`；只加载 review skill |
@@ -26,7 +26,7 @@
 
 ## 内容席位速查
 
-完整字段归属以 `domains/<domain>/seats.json` 与 [docs/COLLAB.md](docs/COLLAB.md) 为准。
+完整字段归属以全局 [experts/](experts/registry.toml) 与领域职责 `domains/<domain>/responsibilities.json` 为准（[docs/EXPERTS.md](docs/EXPERTS.md)）。
 
 | 席位 | 主要归属 | 不写／禁令 |
 |---|---|---|
@@ -51,8 +51,8 @@
   新增结构数据走 `add`，候选判决走 `decide`。`reviews` 不可 amend，也不允许通用 `append`。
 - **复核只追加。** 复核前走 `reviewable` 盲态任务，不要调用 `show` 偷看原 verdict／note／摘录；
   不同意用 `review --verdict challenge`，绝不改原结论、原核验人或原摘录。
-- **scope 资格固定。** `evidence`：技术／行研兼任；`technical`：仅技术且必须 `--domain`；
-  `structural`：仅宏观，`--domain` 可空。承重点（core ∪ 单点候选 ∪ sole）需要 ≥2 个不同 scope
+- **scope 资格固定。** `evidence`：技术／行研兼任；`technical`：仅技术且必须 `--specialty`（兼容别名 `--domain`）；
+  `structural`：仅宏观，专长可空。承重点（core ∪ 单点候选 ∪ sole）需要 ≥2 个不同 scope
   且含至少 1 条 `structural`；覆盖不足只记 warning／欠账，不拦写。
 - **写回自动发布。** `verify`／`verify-batch`／`set`／`append`／`append-batch`／`add`／`amend`／
   `decide`／`review` 成功后自动重建派生产物；批量连写可加 `--no-publish`，最后统一 `publish`。
@@ -68,8 +68,8 @@
 - 路径唯一真源在 `ic/config.py`；数据路径不得锚定代码仓根。
 - `graphops` 必须是纯函数；run log 单写者；读写策展数据必须经 `store`／`tables`。
 - `PUBLISH_CHAIN` 只能包含输出落在派生区的能力。
-- 席位权限只在 `domains/<domain>/seats.json` 定义，代码不得另抄一份。
-- 改口径或领域包时同步 `docs/COLLAB.md`、[docs/DOMAIN.md](docs/DOMAIN.md)、`domains/<domain>/` 与测试。
+- 专家定义只在 `experts/`，领域归属只在 `domains/<domain>/responsibilities.json`；生效矩阵由 `ic/seats.py` 编译，代码不得另抄一份。
+- 改口径或领域包时同步 `docs/COLLAB.md`、[docs/DOMAIN.md](docs/DOMAIN.md)、[docs/EXPERTS.md](docs/EXPERTS.md)、`domains/<domain>/` 与测试；改专家类型时同步 `experts/` 与版本钉住。
 
 ### 开发与交付闭环
 
