@@ -3,13 +3,9 @@
 ## 缺口
 
 不在文档里维护缺口快照——哪些层待核、哪些列空、哪些判决缺理由、单点/传导还有哪些盲区，
-都是随数据变化的变量。**实时缺口与下一步**：
-
-```bash
-python3 -m ic.desk goals --json --seat technical   # 按本席位目标列出实时缺口与完成判据
-python3 -m ic.desk status --json                   # 统一投影：核验进度、复核欠账、候选判决、空列填充率
-python3 -m ic.desk next 5 --json --seat technical  # 按核验预算排序的本席位待办
-```
+都是随数据变化的变量。**实时缺口与下一步**：内容侧通过 Studio 前端或 MCP 工具
+（`studio_goals`、`studio_status`、`studio_next`、`studio_reviewable`）读取现算缺口与待办；
+接口见 [MCP.md](MCP.md)。开发/兼容仍可用 `python3 -m ic.desk goals|status|next` 等命令。
 
 具体到单条数据的问题写回对应记录（`note` / `assumptions` / `state_vars`），不写进文档。
 

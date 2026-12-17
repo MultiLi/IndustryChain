@@ -33,11 +33,14 @@
 
 ```bash
 make env                                           # 当前环境、数据根与契约位置
-python3 -m ic.desk status --json                   # 统一判断投影：核验进度、复核欠账、空列缺口
-python3 -m ic.desk goals --json --seat technical   # 本席位目标、实时缺口与完成判据
-make preview                                       # prod 本地服务（默认 127.0.0.1:8787）
+python3 -m tools.mcp_auth init --seats technical,research,macro   # 可选：生成本地 MCP 凭证（仓外）
+make preview                                       # prod 本地服务：前端 + MCP 同一服务端（默认 127.0.0.1:8787）
 make ci                                            # hermetic 全量门禁，不触碰真实数据
 ```
+
+前端与 MCP（`POST /mcp`，Streamable HTTP）是 Studio 服务端的两个交界面，共用 `ic/studio.py`
+应用层与 `ic/content.py` 写回规则；MCP 凭证、工具清单与示例见 [docs/MCP.md](docs/MCP.md)。
+内容席位通过 skill 编排 `studio_*` MCP 工具，不再以 CLI/直接改库作为对外工作面。
 
 测试或开发隔离试验用 feature 级沙盒（合成小样本，不复制 prod）：
 
@@ -50,8 +53,8 @@ make sandbox-list           # 查看活跃沙盒与端口
 ## 仓库结构
 
 ```
-ic/                 核心代码：config / store / tables / registry / runner / graphops / serve / capabilities
-tools/              门禁、CI 变更分类、沙盒、CD、备份与种子工具
+ic/                 核心代码：config / store / tables / registry / runner / graphops / studio / mcp / serve / capabilities
+tools/              门禁、CI 变更分类、沙盒、CD、备份、种子与 MCP 凭证管理工具
 experts/            全局专家类型注册表：profile（方法/动作/复核资格/competency）与通用 playbook
 domains/            领域包（默认 ai-compute）：词表、规则权重、职责矩阵 responsibilities.json 与合成种子
 capabilities.toml   能力清单与依赖拓扑
@@ -73,8 +76,9 @@ git 里只有代码与契约：`data/`、`derived/`、`raw/` 等策展数据与�
 | [docs/WEB.md](docs/WEB.md) | 前端视图、原始凭证页、导出与只读发布 |
 | [docs/DOMAIN.md](docs/DOMAIN.md) | 领域包：内核与领域边界、新增领域、一致性测试 |
 | [docs/EXPERTS.md](docs/EXPERTS.md) | 专家类型与领域 M:N 维护：全局 experts/、领域 responsibilities、competency、specialty |
+| [docs/MCP.md](docs/MCP.md) | Studio 服务端 MCP 交界面：传输、凭证、工具清单、返回契约与部署 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 当前缺口入口与阶段性路线图 |
-| `.workbuddy/skills/` | 内容席位的操作 skill：路由、生产、盲态复核 |
+| `.workbuddy/skills/` | 内容席位的 MCP skill 封装：路由、生产、盲态复核 |
 
 ## 设计底线
 
@@ -85,3 +89,4 @@ git 里只有代码与契约：`data/`、`derived/`、`raw/` 等策展数据与�
   专家类型在全局 `experts/`，领域职责在 `domains/<domain>/responsibilities.json`，能力清单在 `capabilities.toml`。
 - **能力之间不横向引用**：依赖只经 `capabilities.toml` 声明。
 - **无核验不升级**：`promote` 必须锚定 `raw/` 原件与逐字原文摘录；复核只追加、不覆盖。
+- **两交界面**：前端与 MCP 都由 Studio 服务端承载、共用同一应用层；MCP 按凭证绑定主体与席位。
