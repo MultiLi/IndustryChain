@@ -310,14 +310,16 @@ def _restart_service(data_root: Path, legacy_dir: Path) -> None:
 def _health_check(timeout: float = 25.0) -> None:
     deadline = time.monotonic() + timeout
     last = "服务未响应"
+    # 本机回环健康检查必须绕过系统 HTTP 代理（macOS 系统代理会让 urllib 返回 Privoxy 500）。
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(HEALTH_URL, timeout=2) as resp:
+            with opener.open(HEALTH_URL, timeout=2) as resp:
                 ping = json.loads(resp.read().decode("utf-8"))
             if ping.get("mode") != "local":
                 last = f"/api/ping 返回异常：{ping}"
             else:
-                with urllib.request.urlopen(INDEX_URL, timeout=2) as resp:
+                with opener.open(INDEX_URL, timeout=2) as resp:
                     html = resp.read().decode("utf-8", "replace")
                 if resp.status == 200 and 'id="root"' in html:
                     print(f"  ✔ 健康检查通过：{HEALTH_URL} -> {ping}", flush=True)
