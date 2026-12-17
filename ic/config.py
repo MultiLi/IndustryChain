@@ -2,7 +2,7 @@
 
 ## 数据在代码仓之外
 
-数据与产物全部落在 `~/WorkBuddy/IndustryChain-data/`（`IC_DATA_ROOT` 可覆盖），
+数据与产物全部落在代码仓外的数据根（`IC_DATA_ROOT` 可覆盖，默认值见 `_default_root`），
 代码仓只留代码与契约。这样做的理由不是"整洁"，而是**污染不可逆**：
 策展数据是判断资产，一次误跑就可能把实验结果写进 prod。
 把数据放在仓外，仓里的任何操作（切分支、rebase、worktree 切换、`git clean`）
@@ -67,7 +67,7 @@ if _env not in ENVS:
 ENV = _env
 
 # ---------- 数据根：仓外 ----------
-# 默认 ~/WorkBuddy/IndustryChain-data/。IC_DATA_ROOT 用于把数据放到别处
+# 默认数据根定义见 _default_root；IC_DATA_ROOT 用于把数据放到别处
 # （例如外接磁盘、CI 临时目录），其下仍按 prod/ 与 test/<sandbox>/ 组织。
 _default_root = Path.home() / "WorkBuddy" / "IndustryChain-data"
 DATA_ROOT = Path(os.environ.get("IC_DATA_ROOT", "").strip() or _default_root).expanduser()

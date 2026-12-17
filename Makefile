@@ -3,11 +3,11 @@
 # 环境：通过 IC_ENV 切换 prod（默认）| test。
 #   make ci                  # hermetic 门禁（临时 test 沙盒，本地/GitHub 共用）
 #   make ci                  # 与 make test / make idempotent 都是临时数据根
-#   make sandbox-reset       # 当前 feature 的隔离 test 沙盒（端口从 18788 起）
+#   make sandbox-reset       # 当前 feature 的隔离 test 沙盒（只操作 test 数据根，端口从 18788 起）
 #   make preview ENV=test    # 启动当前 feature 沙盒预览
 #   make cd                  # 本地 CD：验证 GitHub CI 绿后部署 prod（8787）
 #
-# 数据在代码仓之外（~/WorkBuddy/IndustryChain-data/，IC_DATA_ROOT 可覆盖）：
+# 数据在代码仓之外（数据根由 IC_DATA_ROOT 指定，默认值见 ic/config.py）：
 #   prod/                    # 唯一正式环境
 #   test/<sandbox-id>/       # 每个 feature/worktree 独立沙盒，合入 main 后清理
 #

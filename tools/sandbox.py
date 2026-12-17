@@ -16,8 +16,9 @@
     prune     清理已合入 main 的 feature 沙盒（PR merged 或分支 tip 已合入）
 
 清理时机：`make cd` 成功校验远端新 main 后会调用 `prune`；本地 `.githooks/post-merge`
-也会调用，保证代码合入后对应 feature 沙盒被删除。旧的共享 `test/`、`dev/` 目录
-不在注册表中，永远不会被本工具删除。
+也会调用，保证代码合入后对应 feature 沙盒被删除。PR 判定依赖已登录的 `gh`；
+不可用时只按分支 tip 是否已包含于 `origin/main` 判定，squash 合入需 `make sandbox-rm`
+手工清理或恢复 `gh` 登录后重跑。未在注册表中的目录不会被本工具删除。
 """
 from __future__ import annotations
 
@@ -330,6 +331,14 @@ def _is_merged(entry: dict, merged_prs: dict[str, str] | None) -> bool:
 
 def cmd_prune(quiet: bool = False) -> int:
     merged_prs = _merged_branches_via_gh()
+    if merged_prs is None and not quiet:
+        print(
+            "! 无法查询 GitHub merged PR（gh 未安装、未登录或网络失败）："
+            "当前只按分支 tip 是否包含于 origin/main 判定；"
+            "squash merge 的沙盒请恢复 gh 登录后重跑 `make sandbox-prune`，"
+            "或确认合入后用 `make sandbox-rm` 手工清理。",
+            file=sys.stderr,
+        )
     with _locked():
         reg = _load()
         targets = []

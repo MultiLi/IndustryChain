@@ -2,7 +2,7 @@
 
     python3 tools/seed_env.py test
 
-种子落在 `<IC_DATA_ROOT>/test/<sandbox-id>/`（默认 `~/WorkBuddy/IndustryChain-data/`），
+种子落在 `<IC_DATA_ROOT>/test/<sandbox-id>/`（数据根默认值见 `ic/config.py`），
 sandbox id 由 `IC_TEST_SANDBOX` 指定，未指定时跟随当前 git 分支推导；
 每个 feature 有独立沙盒，彼此不共享，也不读取/复制 prod 数据。
 

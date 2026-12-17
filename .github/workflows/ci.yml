@@ -6,8 +6,9 @@
 #   - web：web/ 以及 schema/ Makefile pyproject.toml .github/workflows/ → 前端 typecheck/构建/冒烟
 #   - hygiene：任何 PR/push 都检查改动路径不得包含 data/ 等数据与产物
 #   - workflow_dispatch 全量运行 backend + web
-#   - 仅 docs/README/AGENTS/skills 改动：只跑 hygiene，其余 job skipped
-# 聚合 job `ci` 始终运行，是分支保护与本地 `make cd` 唯一要求的 status check。
+#   - 仅 docs/README/AGENTS/skills 改动：changes + hygiene + 聚合 ci，backend/web skipped
+# 聚合 job `ci` 始终运行，是分支保护与本地 `make cd` 唯一要求的 status check；
+# docs-only 改动的 workflow 仍以 success 完成，所以 `make cd` 的精确 commit 校验无需特殊分支。
 # 只在 GitHub 临时 runner 的仓外临时数据根跑合成种子，不需要本地数据/密钥，不上传数据 artifact。
 
 name: ci

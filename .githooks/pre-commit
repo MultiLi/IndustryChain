@@ -22,7 +22,7 @@ fail=0
 if [ -n "$data_files" ]; then
     echo "✘ 数据与产物文件不能提交进代码仓。"
     printf '%s\n' "$data_files" | sed 's/^/    /'
-    echo "  数据真源在仓外：~/WorkBuddy/IndustryChain-data/prod 与 test/<sandbox>/"
+    echo "  数据真源在仓外：<IC_DATA_ROOT>/prod 与 <IC_DATA_ROOT>/test/<sandbox>/"
     fail=1
 fi
 
