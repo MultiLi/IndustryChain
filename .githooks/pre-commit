@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
-# pre-commit：代码门禁 + 拦截数据文件回流代码仓。
-#
-# 数据已移出代码仓（~/WorkBuddy/IndustryChain-data/<env>/），因此这里不再有
-# "代码与数据分离提交"的问题——数据根本不进 git。取而代之的是反向守卫：
-# **数据文件不得出现在 commit 里**。
-#
-# 失效模式：有人按旧习惯在仓内建了 data/，或者把仓外数据拷进来"临时看看"，
-# 结果被提交进 git。此后仓内又有一份数据副本，与仓外真源并存——
-# 谁也说不清哪份是最新的，而判断资产没有版本历史可以比对。
-#
-# 绕过：git commit --no-verify（仅在确认无误时使用）
+# pre-commit：快速本地门禁。完整权威门禁在 GitHub Actions（make ci）。
+# 测试通过 tools/gate.py 在一次性临时 test 数据根运行，不触碰真实 prod / feature 沙盒。
 
 set -uo pipefail
 
@@ -17,7 +8,6 @@ ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
 CODE_RE='^(ic/|tools/|tests/|web/src/|web/[^/]*\.(ts|json|html)|pyproject\.toml|Makefile|capabilities\.toml|schema/|docs/|\.githooks/|\.github/)'
-# 数据与产物路径：这些永远不该出现在 commit 里。
 DATA_RE='^(data/|fin/|work/|marts/|reports/|derived/|raw/|runs/|envs/|web/public/data/|web/dist/)'
 
 staged="$(git diff --cached --name-only --diff-filter=ACMR)"
@@ -31,28 +21,21 @@ fail=0
 # ---------- 规则 1：数据文件不得进 git ----------
 if [ -n "$data_files" ]; then
     echo "✘ 数据与产物文件不能提交进代码仓。"
-    echo ""
     printf '%s\n' "$data_files" | sed 's/^/    /'
-    echo ""
-    echo "  数据真源在仓外：~/WorkBuddy/IndustryChain-data/<env>/"
-    echo "  撤出暂存区：git reset HEAD <文件>"
-    echo ""
-    echo "  理由：仓内出现数据副本后，与仓外真源并存且无法比对——"
-    echo "  判断资产没有版本历史，两份并存时谁也说不清哪份最新。"
+    echo "  数据真源在仓外：~/WorkBuddy/IndustryChain-data/prod 与 test/<sandbox>/"
     fail=1
 fi
 
-# ---------- 规则 2：代码改动跑门禁 ----------
+# ---------- 规则 2：代码改动跑快速门禁 ----------
 if [ -n "$code_files" ]; then
-    echo "▶ 代码改动：静态检查 + 架构约束 + 单测"
+    echo "▶ 代码改动：静态检查 + 架构约束 + 单测（hermetic 临时 test 数据根）"
     if command -v ruff >/dev/null 2>&1; then
         ruff check ic/ tools/ tests/ || fail=1
     else
-        echo "  · 未安装 ruff，跳过静态检查（make lint 会报错）"
+        echo "  · 未安装 ruff，跳过静态检查（make ci 会报错）"
     fi
     python3 tools/arch_check.py >/dev/null || { echo "✘ 架构约束违规，详见 python3 tools/arch_check.py"; fail=1; }
-    # 单测在 test 环境跑：含写操作的测试需要可写环境，prod 策展区只读。
-    IC_ENV=test python3 -m unittest discover -s tests -t . -q 2>&1 | tail -5 || fail=1
+    python3 tools/gate.py test || fail=1
 fi
 
 if [ "$fail" -ne 0 ]; then

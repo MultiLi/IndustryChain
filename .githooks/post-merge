@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# post-merge：本地合并/拉取 main 后，自动清理已合入 PR 对应的 feature test 沙盒。
+# 清理只发生在 <IC_DATA_ROOT>/test/<sandbox-id>/，由 tools/sandbox.py 校验路径；
+# 失败不阻塞代码合并，异常会打印出来，`make cd` 还会再兜底执行一次 prune。
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+[ -z "$ROOT" ] && exit 0
+cd "$ROOT" || exit 0
+python3 tools/sandbox.py prune --quiet || echo "post-merge: 清理已合入 test 沙盒失败（不影响合并）" >&2
+exit 0

@@ -4,160 +4,198 @@
 策展数据是判断资产，仓外存放让仓内任何操作（切分支、rebase、`git clean`、worktree 切换）
 都不可能碰到它。
 
-本文只讲开发、环境、门禁、交付与恢复；**谁可以写什么判断、谁能做哪一种复核不看本文**：
-分工原则见 `docs/COLLAB.md`，可执行席位矩阵见 `schema/seats.json`。本文的发布、门禁、
+本文讲开发、环境、测试沙盒、CI/CD、门禁、交付与恢复；**谁可以写什么判断、谁能做哪一种复核不看本文**：
+分工原则见 `docs/COLLAB.md`，可执行席位矩阵见 `schema/seats.json`。发布、门禁、
 架构约束由产品／架构／研发一体化角色负责；技术／行研专家按工作台入口写判断，宏观研究者只做 `structural` 复核与口径建议。
 
-## 数据在哪
+## 只有两个环境：prod 与 feature test 沙盒
 
-```
+通过 `IC_ENV` 切换，取值 `prod`（默认）| `test`。**两个环境都在本地仓外数据根**：
+
+```text
 ~/WorkBuddy/IndustryChain-data/          # IC_DATA_ROOT 可覆盖（如外接磁盘）
-├── prod/                                # 唯一发布环境，策展区只读
+├── prod/                                # 唯一正式环境，长期保留
 │   ├── data/store.sqlite                # 策展数据（判断资产）：curated 表 + 队列表
-│   ├── docs/                            # 人读文档（不可重建）
+│   ├── docs/  fin/  work/               # 人读文档、财务、协作队列（判断资产，prod 默认只读）
 │   ├── raw/                             # 原始凭证：capture 写入的不可变原件，按 raw_id 分目录
 │   ├── derived/graph.sqlite             # 派生图缓存（视图，可删重建）
 │   ├── marts/marts.sqlite               # 派生分析表（分桶/割边/单点，可重建）
-│   ├── reports/  runs/                  # 人读报告与执行日志（可重建）
-│   └── web-public/  web-dist/           # 前端产物
-├── dev/                                 # prod 全量镜像，在真实规模上试验
-└── test/                                # 固定小样本（8 节点 / 6 边），秒级门禁
+│   ├── reports/  runs/                  # 人读报告与执行日志（可重建/append-only）
+│   ├── web-public/  web-dist/           # 前端导出数据与静态产物
+│   ├── logs/                            # prod 常驻服务日志
+│   └── deploy/                          # 部署记录与旧产物回滚点（CD 管理）
+├── test/
+│   ├── .registry.json                   # feature 沙盒端口/分支/时间登记（端口从 18788 起递增）
+│   └── <sandbox-id>/                    # 每个 feature/worktree 一个隔离沙盒，结构与 prod 同构
+│       ├── data/store.sqlite            # 合成小样本（8 节点 / 6 边），绝不复制 prod
+│       └── derived/ marts/ ... web-*    # 沙盒自己的推导与预览产物
+├── backup/                              # 跨环境共享的备份根（按备份名区分）
+└── dev/（旧目录，仅保留不删，代码不再读取）
 ```
 
-代码仓（git）只有：`ic/` `tools/` `tests/` `web/src/` `schema/` `capabilities.toml` `docs/`。
+代码仓（git）只有：`ic/` `tools/` `tests/` `web/src/` `schema/` `capabilities.toml` `docs/` 等源码与契约。
+旧共享 `test/` 与 `dev/` 目录按用户要求保留，待所有 feature 上线后再清理。
 
-**所有数据读写必须经 `ic/store.py`。** 它是唯一入口，负责 prod 只读守卫。
-`make arch` 会拦住绕过 store 的写操作。
+**环境是数据边界，不是安全边界。** test 沙盒里的结论不会回流 prod；dev 已退役。
 
-## 环境
+### feature 级 test 沙盒
 
-通过 `IC_ENV` 切换，三环境**跑同一份代码、同一套契约**，只切数据与产物。
+- 沙盒 id：`IC_TEST_SANDBOX` 显式指定；否则由当前 git 分支推导为小写连字符 slug
+  （detached HEAD 用 `detached-<短 commit>`）。显式 id 必须匹配 `[a-z0-9][a-z0-9-]{0,63}`，
+  禁止 `/`、`..`、大写与旧共享目录名。
+- 端口：注册表首次分配从 **18788** 开始依次累加（18788、18789…）；`reset` 同一沙盒保留端口，
+  `remove` 释放后**不复用**旧端口，下一个新沙盒继续递增。
+- 种子：`tools/seed_env.py test` 只写合成小样本，不提供“复制 prod”通路。
 
 ```bash
-make env                  # 看当前环境与路径映射
-make seed ENV=test        # 生成 test 种子（固定小样本）
-make seed ENV=dev         # 生成 dev 种子（复制 prod 策展数据）
-make ci ENV=test          # 在 test 环境跑全量门禁
-make dist ENV=dev         # 在 dev 环境出包
-make preview ENV=dev      # 起 dev 环境的服务（可写回核验/复核结果）
+make sandbox             # 当前 feature 的沙盒 id / 数据路径 / 分配端口
+make sandbox-reset       # 创建或重置当前 feature 沙盒并 seed（分配端口）
+make preview ENV=test    # 在沙盒自己的端口起本地预览（默认从 18788 起）
+make sandbox-rm          # 手工删除当前 feature 沙盒
+make sandbox-list        # 列出全部 feature 沙盒与端口
+make sandbox-prune       # 手工清理已合入 main 的 feature 沙盒
 ```
 
-| 类别 | 随环境 | 理由 |
-|---|---|---|
-| `data/store.sqlite` | 是 | 判断资产，dev/test 的实验改动不得污染 prod |
-| `derived/` `marts/` `reports/` `runs/` `raw/` | 是 | 混用会让人分不清结论出自哪份数据 |
-| `web-public/` `web-dist/` | 是 | 构建期固化，必须与数据同源 |
-| `ic/` `tools/` `tests/` | **否** | 同一份代码跑所有环境，否则测试失去意义 |
-| `schema/` `capabilities.toml` | **否** | 若分环境，`validate_framework()` 就抓不到漂移 |
-
-**环境是数据边界，不是安全边界。** dev 里通过的 `ic check` 在 prod 语义上同样成立，
-但数据不同，**不构成发布许可**。
+**代码合入后自动清理对应沙盒**：
+- `make cd` 每次成功校验新 main 并部署后调用 `tools/sandbox.py prune`；
+- 本地 `.githooks/post-merge` 在合并/拉取 main 后也会调用 `prune`；
+- 判定依据：该分支（或记录 head/base）对应 PR 已 merged（覆盖 squash/rebase/删分支），
+  或分支 tip 已合入 `origin/main`；只删除 `<IC_DATA_ROOT>/test/<sandbox-id>/` 及其注册记录。
+- 未合入的沙盒、`main` 的沙盒与旧共享目录不会被自动删除。
 
 ## prod 只读
 
-prod 的**策展区**（`data/store.sqlite`、`docs/`）默认只读。开发过程读多少都行，写入被拒。
+prod 的**策展区**（`data/store.sqlite`、`fin/`、`work/`、`docs/`）默认只读。`raw/` 按原规则是
+不可变原件写入区，不设放行开关。派生产物（`derived/` `marts/` `reports/` `runs/` `web-*`）
+是缓存，prod 允许重建。
 
 | 目标 | prod 默认 | 说明 |
 |---|---|---|
-| `data/store.sqlite`、`docs/` | **只读** | 判断资产，仓外无版本历史，覆盖即丢失 |
+| `data/store.sqlite`、`fin/`、`work/`、`docs/` | **只读** | 判断资产，仓外无版本历史，覆盖即丢失 |
 | `derived/` `marts/` `reports/` `runs/` `web-*` | 可写 | 缓存，prod 要能重建才能出报告 |
 
 ```bash
-make dist                      # prod：写 store.sqlite 队列表被拒（守卫生效）
-make dist ALLOW_PROD_WRITE=1   # prod：显式声明"我要改判断资产"
-make dist ENV=dev              # dev：正常出包
+make backup ENV=prod                     # 写判断前先备份
+make release ENV=prod                    # 只读发布链 + 构建 + 冒烟，不写策展区
+make data ENV=prod ALLOW_PROD_WRITE=1    # 全量 run-all（会重写队列，显式放行；CD 不走这里）
 ```
 
-守卫防的是**误操作**，不是恶意绕过——`IC_ALLOW_PROD_WRITE=1` 或直接改 `config.py` 都能突破。
-真正的安全边界是文件系统权限。
+真正的安全边界是文件系统权限；`IC_ALLOW_PROD_WRITE=1` 防的是误操作。
+`make cd` 永远不设置 `IC_ALLOW_PROD_WRITE=1`，不调用 `run-all`，不写 prod 策展数据。
 
-一个后果需要知道：prod 下 `run-all` 会在 `graph.verify_queue` 处停下（它要重写 `store.sqlite#verify_queue`），
-因此 **prod 默认跑不完整链路**。日常开发用 dev；出 prod 报告时显式放行。
-
-## 分支
+## 分支与 PR
 
 | 分支 | 用途 | 谁能推 |
 |---|---|---|
-| `master` | 已验证的稳定状态 | 仅合并，pre-push 拦截直推 |
-| `feat/*` `fix/*` | 代码改动 | 任何人，经 pre-push 门禁 |
-| `workbuddy/*` | WorkBuddy worktree 自动创建 | agent |
-
-数据已不在 git 里，因此不再需要 `data/*` 分支——数据改动直接落在外部数据根。
+| `main` | 已验证的稳定状态，与远端 `origin/main` 对应 | 只能经 PR 合入；本地 pre-push 拦截直推 |
+| `feat/*` `fix/*` | 代码改动，配独立 test 沙盒 | 任何人，CI 在 PR 上验证 |
 
 ```bash
-git switch -c feat/sec-edgar-collector   # 从 master 开分支
-# ... 改动 ...
-make ci                                   # 本地门禁
-git commit                                # hooks 自动校验
+git switch -c feat/sec-edgar-collector main
+make sandbox-reset                         # 当前 feature 沙盒（合成种子）
+make preview ENV=test                      # 沙盒端口预览
+make ci                                    # 可选：本地先跑 hermetic 门禁
 git push -u origin feat/sec-edgar-collector
+gh pr create --fill                        # GitHub CI 通过、review 规则满足后合入 main
+make cd                                    # 回到主仓 main 后本地执行正式部署
 ```
 
-## 门禁
+## 门禁：hermetic、本地与 GitHub 同构
 
-`make ci` 是权威关卡，六个环节任一失败即非零退出：
+`make ci` 是唯一权威入口（`tools/gate.py all`），自动创建仓外一次性 `$TMPDIR` 数据根，
+设 `IC_ENV=test`、`IC_TEST_SANDBOX=gate`，seed 合成样本后依次执行，结束自动清理：
 
-| 环节 | 命令 | 抓什么 |
+| 环节 | 命令/实现 | 抓什么 |
 |---|---|---|
-| 静态检查 | `make lint` | ruff：未用变量、导入顺序、风格 |
-| 架构约束 | `make arch` | 零第三方依赖、能力隔离、路径真源、graphops 纯函数、runlog 单写者、**读写经 store**、不锚仓根、entry 契约、发布白名单安全、席位矩阵单一真源等（以 `tools/arch_check.py` 当前实现为准） |
-| 单元测试 | `make test` | 全部 `unittest`，在 test 环境跑（含写操作的测试需要可写环境；数量现跑现看，不写死） |
-| 数据校验 | `make check` | 结构与语义校验（`graph.validate`），只读，prod 可跑 |
-| 幂等性 | `make idempotent` | 连跑两次产物必须一致（恒用 test 环境） |
-| 类型检查 | `make typecheck` | 前端 `tsc --noEmit` |
+| 静态检查 | ruff | 未用变量、导入顺序、风格 |
+| 架构约束 | `tools/arch_check.py` | 零第三方运行依赖、能力隔离、路径真源、graphops 纯函数、写入经 store、席位矩阵单一真源等 |
+| 单元测试 | `unittest discover` | 全部测试（含环境/沙盒隔离、sandbox 端口分配） |
+| 数据校验 | `python3 -m ic check` | 结构与语义校验（`graph.validate`） |
+| 幂等性 | `-k Idempotency` | 连跑两次全量能力产物一致 |
+| 类型检查 | `npm run typecheck` | 前端 TypeScript |
+| 发布链 + 构建冒烟 | `ic.desk publish` → `vite build` → `tools/smoke_dist.py` | 只读发布链、产物完整且与环境同源 |
+| 内容闭环 | `ic.desk set` / `amend --no-publish` | 写回自动发布真实生效；`--no-publish` 真的不刷新 |
 
-`make arch` 的每条约束都对应一个真实的失效模式，写在 `tools/arch_check.py` 的 docstring 里。
-它们守的是"看起来能跑、但会慢慢腐蚀结构"的写法——单靠人工 review 守不住。
+`make test` / `make idempotent` 也通过 `tools/gate.py` 各自在一次性临时数据根执行，**任何单测都不会写真实
+prod 或 feature 沙盒**。`tests/test_env_isolation.py` 锁死：非法 `IC_ENV`（含退役的 `dev`）被拒；
+prod 与各 `test/<id>` 根互斥且都在仓外；非法 sandbox id 被拒；prod 策展写入被拒而派生产物可写；
+test 沙盒可写；schema 与 `capabilities.toml` 留在仓内且两环境共享。
 
-`tests/test_env_isolation.py` 单独守数据边界：数据根必须在仓外、三环境不得共享数据根、
-prod 策展写入必须被拒而派生产物可写、dev 可写、显式放行生效、契约三环境同一份且留在仓内。
+### CI：GitHub Actions
 
-## Git hooks
+`.github/workflows/ci.yml` 只在 GitHub 临时 runner 执行：
+Python 3.13 + 安装 dev 工具（ruff；`pip install -e ".[dev]"` 已配置 setuptools 包发现）+
+Node 22 `npm ci` + 唯一核心步骤 `make ci`。不访问本地数据、不需要密钥、不上传数据 artifact。
 
-通过 `core.hooksPath = .githooks` 纳入版本管理，因此 hooks 本身可被 review、可随仓库分发。
-克隆后需确认：
+触发：`pull_request`、`push main`、`workflow_dispatch`。job 名 `ci` 被 `main` 分支保护引用：
+要求 PR、要求 `ci` status check 通过（审批人数 0，个人仓可自行合并）、禁止 force push / 删除 `main`。
 
-```bash
-git config core.hooksPath .githooks
-```
+### 本地 Git hooks
+
+`core.hooksPath = .githooks`（克隆后确认 `git config core.hooksPath .githooks`）：
 
 | Hook | 规则 |
 |---|---|
-| `pre-commit` | 代码改动跑 lint+arch+test |
-| `commit-msg` | `<type>: <为什么>`，type ∈ feat/fix/data/refactor/test/chore/docs，描述不得少于 8 字 |
-| `pre-push` | 禁止直推 master；推送前跑 `make ci` |
+| `pre-commit` | 数据路径不得入仓；代码改动跑 ruff + arch + `tools/gate.py test`（临时数据根） |
+| `commit-msg` | `<type>: <为什么>`，type ∈ feat/fix/refactor/test/chore/docs 等，描述有实质内容 |
+| `pre-push` | 禁止直推 `main`/`master`；完整 CI 交给 GitHub Actions，本地发布只走 `make cd` |
+| `post-merge` | 合并/拉取后自动清理已合入 PR 的 feature test 沙盒（失败不阻塞合并） |
 
-绕过用 `--no-verify`，但请确认后果——hooks 拦的都是历史上真出过问题的地方。
+## CD：本地固化入口 `make cd`
+
+CD 不跑在 GitHub，由本地 `tools/cd.py` 顺序执行，失败即停、fail-closed：
+
+1. **前置校验**：必须在主仓 `main`、工作区干净；`git fetch origin main`（默认协议失败回退
+   HTTP/1.1），本地只允许快进（若本地 main 有未推送提交则拒绝）。
+2. **验证 GitHub CI**：通过 `gh api` 查询 `origin/main` 精确 commit 的 `ci` workflow `push/main`
+   run，必须 `completed/success`；运行中默认最多等 900 秒（`IC_CD_WAIT_SECONDS` 可调），
+   失败/超时/查不到一律拒绝部署。
+3. **备份 prod**：`python3 -m tools.backup create`，先备份 `data/fin/work/docs/raw`。
+4. **staging 只读构建**：在 `<prod>/.staging/<sha>-<stamp>/prod` 创建临时根，把 `data/fin/work/docs/raw`
+   以指向真实 prod 的符号链接挂入；设 `IC_ENV=prod IC_ALLOW_PROD_WRITE=0` 只跑
+   `config.PUBLISH_CHAIN`（`derived.build`、`web.export`、`evidence.export`、`framework.export`、
+   `docs.export`）→ `vite build` → `tools/smoke_dist.py`。staging 的剩余写入受 prod 只读守卫约束，
+   不触碰真实 prod 策展表。失败则删除 staging、prod 原样不动。
+5. **原子切换 + 重启 + 健康检查**：冒烟通过后把旧 `derived` / `web-public` / `web-dist` 移入
+   `prod/deploy/backups/<sha>-<stamp>/` 作为回滚点，移入 staging 产物；追加 staging 的 run log 到 prod。
+   由 `tools/cd.py` 渲染/安装 canonical launchd 单元 `com.industrychain.serve.prod`
+   （主仓 worktree、绑定 `127.0.0.1:8787`、`IC_ENV=prod`、`IC_ALLOW_PROD_WRITE=0`），重启并检查
+   `/api/ping` 与首页；失败自动恢复旧产物并重启旧服务。首次执行会接管手工旧进程并退役
+   `com.industrychain.serve.test` 旧 plist。
+6. **记录与清理**：成功/回滚写入 `prod/deploy/deployments.jsonl`；成功后调用
+   `tools/sandbox.py prune` 清理已合入代码对应的 feature 沙盒。
+
+部署产物路径固定：prod 服务 `127.0.0.1:8787`；feature test 预览端口从 `18788` 起递增。
+
+## 备份
+
+策展数据在仓外、无版本历史，覆盖即丢失。备份是只读动作，prod 下无需放行：
+
+```bash
+make backup                 # 打包当前环境 data/store.sqlite fin/ work/ docs/ raw/ + 校验和
+make backups                # 列出全部备份
+make backups VERIFY=<名字>  # 校验某一份（损坏的备份比没有备份更危险）
+python3 -m tools.backup prune --keep 10
+```
+
+`raw/` 是 `promote` 的原件锚点，随备份一起留存；丢了原件，对应判断的摘录就无法再回到原文。
+恢复**刻意不提供命令**：自动恢复最容易在“我以为备份是好的”时把坏数据写进 prod。
+请人工核对 `verify` 结果后手工拷贝。
 
 ## 可回溯性
 
-数据不在 git 里，因此"这个结论基于哪版数据"由 `runs.jsonl` 里每条记录的**输入指纹**回答。
-`runs/` 是 append-only 凭证，不入 git；要长期归档请另存到 `raw/` 或外部存储。
-
-## 交付
-
-```bash
-make dist ENV=dev                      # 重建数据 → 构建前端 → 产物冒烟检查
-make dist ALLOW_PROD_WRITE=1           # 出 prod 包（会重写 verify_queue 表）
-make preview ENV=dev                   # 起本地服务（127.0.0.1:8787），可写回核验/复核结果
-```
-
-冒烟检查（`tools/smoke_dist.py`）不开浏览器，专抓"构建成功、发布失败"的坑：
-数据文件缺失、`meta.json` 缺指纹、`nodes=0` 数据管道断裂、绝对路径 base 导致子路径 404、
-**环境错配**（产物 counts 必须与本环境策展 SQLite 表行数一致）、
-**产物回流代码仓**（产物必须在数据根内）。
-
-`make preview` 在 prod 下会提示核验／复核写回已禁用——写回会改 `store.sqlite` 队列与判断表，属策展区。
+数据不在 git 里，因此“这个结论基于哪版数据”由 `runs.jsonl` 里每条记录的**输入指纹**回答。
+`runs/` 是 append-only 凭证，不入 git；CD 部署记录在 `prod/deploy/deployments.jsonl`（commit SHA、CI run、备份、回滚点）。
 
 ## 新增能力的步骤
 
 1. 在 `capabilities.toml` 声明（`make arch` 会校验 entry 可导入、命名空间合法、依赖无环）
 2. 在 `ic/capabilities/` 实现 `run(ctx) -> dict`
 3. 读写数据一律用 `store` 或 `tables`（后者已委托 store）
-4. 补 `tests/`，跑 `make ci`
+4. 补 `tests/`，在 feature 沙盒验证后跑 `make ci`
 
-实现里不允许藏隐式逻辑：不得横向引用其他能力、不得硬编码路径、不得写 run log、
-**不得绕过 store 直接读写文件**（`make arch` 的 `check_data_read_via_store` 会拦直接用
-直接 `sqlite3.connect` 或重新引入 CSV 的写法）。
+不得横向引用其他能力、不得硬编码路径、不得写 run log、不得绕过 store 直接读写文件
+（`make arch` 会拦直接 `sqlite3.connect` 或重新引入 CSV 的写法）。
 
 ## 内容工作台（席位入口）
 
@@ -169,18 +207,7 @@ make preview ENV=dev                   # 起本地服务（127.0.0.1:8787），�
 知识层只用业务名与机器键：能力依赖（`capability`）、能力持有（`holder`）、
 公司关系（`company`）、状态观测（`state`）。
 
-```bash
-python3 -m ic.desk goals --json --seat technical       # 本席位目标、实时缺口、完成判据
-python3 -m ic.desk next 5 --json --seat technical      # 本席位按核验预算排序的待办
-python3 -m ic.desk show CE02 --json                    # 单条要查什么、去哪查（复核前勿用于看原判断）
-python3 -m ic.desk verify CE02 --tier capability --decision promote \
-    --excerpt '<披露原文摘录>' --reviewer <核验人> --seat technical --json
-python3 -m ic.desk reviewable 5 --json --seat macro    # 盲态复核任务：只看对象、承重原因、scope 缺口
-python3 -m ic.desk review <ref_id> --tier capability --scope structural \
-    --verdict challenge --reason '<按封闭清单说明>' --reviewer <复核人> --seat macro --json
-```
-
-`verify --tier capability|holder|company` 的资格是：`capability` 归技术专家，`holder` / `company` 归行研专家。
+`verify --tier capability|holder|company` 的资格：`capability` 归技术专家，`holder`/`company` 归行研专家。
 复核不是独立角色：`evidence` 由能读原文的技术／行研专家兼任，`technical` 仅技术专家且必须 `--domain`，
 `structural` 仅宏观研究者。复核前走盲态 `reviewable`，不先看原 verdict／note／摘录；`review` 只追加 `reviews`，
 不改原结论。scope 的封闭清单与资格见 `docs/COLLAB.md` 与项目级复核 skill。
@@ -197,48 +224,15 @@ python3 -m ic.desk review <ref_id> --tier capability --scope structural \
 | `decide` | 候选能力判决（归技术专家） | `accept` 给 `capability_id`、`merge` 给 `merge_into`、`split` 写清拆分 |
 | `review` | 按 scope 追加独立复核意见 | append-only、只追加 `reviews`、有资格校验、`--reason` 必填 |
 
-`set` 填空白、`amend` 改已有值的分工是刻意的：改已写下的判断必须留审计。
-`data/store.sqlite` 的 `amendments` 表是「这条判断为什么变过」的唯一凭证——仓外数据没有 git。
-一次写多列时，`strength` + `strength_basis`、`share` + `share_basis` 必须同条命令给齐。
-`append predictions` 使用 `tier_basis`（`capability` / `holder` / `company` / `state`），`append assumptions` 使用 `tier`。
-
-**目标与缺口现算**：`ic.desk goals --seat <席位> --json` 把目标、命令序列、实时缺口、完成判据与禁令组织在一起；
-`agent --json` 是全量命令／字段清单；`status --json` 给出统一判断投影的核验进度、复核覆盖与欠账、候选与空列缺口。
-所有子命令支持 `--json`（全局或子命令后均可），输出统一信封 `{"ok","command","data"|"error"}`，不要解析中文表格。
-`verify-batch` / `append-batch` 逐条独立成败、失败项带原因、不整批回滚；每行可带 `"seat"`，否则用 `--seat`。
-
 **写回自动发布**：`verify` / `verify-batch` / `set` / `append` / `append-batch` / `add` / `amend` /
-`decide` / `review` 成功后都会重建派生产物，返回里带 `published` 与 `preview_url`（服务未起时 `preview_up=false`）。
-批量连写可加 `--no-publish`，最后统一 `python3 -m ic.desk publish --json`。发布只重建派生区，不写判断资产。
-`review` 已经是被消费的输入：复核记录、承重覆盖与欠账进入统一判断投影、校验 warning、`status` 与页面导出，因此复核也自动发布。
+`decide` / `review` 成功后都会重建派生产物，返回 `published` 与 `preview_url`。
+批量连写可加 `--no-publish`，最后统一 `python3 -m ic.desk publish --json`。
+`publish` 只重建 `config.PUBLISH_CHAIN` 的派生产物，不写判断资产。
+所有子命令支持 `--json`，统一信封 `{"ok","command","data"|"error"}`。
 
-项目级 skill（`.workbuddy/skills/`）：
+## 本地服务
 
-| skill | 用途 |
-|---|---|
-| `industrychain-content` | 席位与动作路由：技术／行研／宏观／一体化架构，以及三种复核 scope |
-| `industrychain-content-production` | 内容生产工作台通用契约：按席位操作、写回、发布 |
-| `industrychain-content-review` | 按 scope 的盲态独立复核、封闭清单与复核流程 |
-
-## 备份
-
-策展数据在仓外、无版本历史，覆盖即丢失。备份是只读动作，prod 下无需放行：
-
-```bash
-make backup                 # 打包当前环境 data/store.sqlite docs/ raw/ + 校验和
-make backups                # 列出全部备份
-make backups VERIFY=<名字>  # 校验某一份（损坏的备份比没有备份更危险）
-python3 -m tools.backup prune --keep 10
-```
-
-`raw/` 是 `promote` 的原件锚点，随备份一起留存；丢了原件，对应判断的摘录就无法再回到原文。
-恢复**刻意不提供命令**：自动恢复最容易在"我以为备份是好的"时把坏数据写进 prod。
-请人工核对 `verify` 结果后手工拷贝。
-
-## GitHub Actions
-
-`.github/workflows/ci.yml` 已写好但**未启用**（仓库无远端）。启用方式：推到 GitHub 后自动发现。
-CI 只调用 `make`，不复写任何检查逻辑——两套实现必然漂移。
-
-启用后需在 GitHub 设置分支保护：要求 status check `ci` 通过、禁止直推 master、要求 1 人 review。
-注意 CI  Runner 上需要 `make seed ENV=test` 先建出 test 数据根。
+- **prod**：`make preview ENV=prod` 或 launchd `com.industrychain.serve.prod`（由 `make cd` 统一安装/重启），
+  固定 `127.0.0.1:8787`，默认只读；写判断须显式 `IC_ALLOW_PROD_WRITE=1` 启动。
+- **test feature 沙盒**：`make preview ENV=test`，端口从 18788 起（每沙盒独立），前台运行，Ctrl+C 结束。
+  不再有常驻 test launchd 服务。

@@ -2,27 +2,37 @@
 
 ## 数据在代码仓之外
 
-数据与产物全部落在 `~/WorkBuddy/IndustryChain-data/<env>/`（`IC_DATA_ROOT` 可覆盖），
+数据与产物全部落在 `~/WorkBuddy/IndustryChain-data/`（`IC_DATA_ROOT` 可覆盖），
 代码仓只留代码与契约。这样做的理由不是"整洁"，而是**污染不可逆**：
-策展数据是判断资产，一次误跑 `run-all` 就可能把实验结果写进 prod。
+策展数据是判断资产，一次误跑就可能把实验结果写进 prod。
 把数据放在仓外，仓里的任何操作（切分支、rebase、worktree 切换、`git clean`）
 都不可能碰到它。
 
 **所有读写必须经 `ic/store.py`。** 直接对数据路径调 `open`/`write_text`
 会绕过 prod 只读守卫，`tools/arch_check.py` 会拦住这种写法。
 
-## 环境
+## 两个环境：prod / test
 
-通过环境变量 `IC_ENV` 切换，取值 `prod`（默认）| `dev` | `test`：
+通过环境变量 `IC_ENV` 切换，取值 `prod`（默认）| `test`：
 
-    IC_ENV=dev  python3 -m ic run-all
-    IC_ENV=test python3 -m ic check
+    IC_ENV=prod python3 -m ic check
+    IC_ENV=test python3 -m ic run-all
+
+目录布局：
+
+    <IC_DATA_ROOT>/
+      prod/                      # 唯一正式环境，长期保留
+      test/<sandbox-id>/         # 每个 feature/worktree 一个隔离沙盒
+
+`test` 的沙盒 id 由 `IC_TEST_SANDBOX` 指定；未指定时从当前 git 分支（或
+detached worktree 的短 commit）推导为合法 slug。显式值必须通过校验，
+禁止 `/`、`..`、旧共享目录名，避免逃出 `test/`。
 
 **分环境的是数据与产物，不分环境的是代码与契约。**
 
 | 类别 | 路径 | 随环境 | 理由 |
 |---|---|---|---|
-| 策展数据 | `data/store.sqlite` `docs/` | 是 | 判断资产，dev/test 的实验改动不得污染 prod |
+| 策展数据 | `data/store.sqlite` `docs/` | 是 | 判断资产，test 的实验改动不得污染 prod |
 | 派生产物 | `derived/` `marts/` `reports/` `runs/` | 是 | 可重建，但混用会让人分不清结论出自哪份数据 |
 | 前端产物 | `web-public/` `web-dist/` | 是 | 构建期固化，必须与数据同源 |
 | 采集落地 | `raw/` | 是 | 原始凭证，环境间不共享 |
@@ -42,23 +52,92 @@ prod 的**策展数据**（`data/store.sqlite`、`docs/`；队列与财务表也
 """
 from __future__ import annotations
 
+import hashlib
 import os
+import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-ENVS = ("prod", "dev", "test")
+ENVS = ("prod", "test")
 _env = os.environ.get("IC_ENV", "prod").strip() or "prod"
 if _env not in ENVS:
     raise SystemExit(f"IC_ENV 必须是 {ENVS} 之一，实际 {_env!r}")
 ENV = _env
 
 # ---------- 数据根：仓外 ----------
-# 默认 ~/WorkBuddy/IndustryChain-data/<env>/。IC_DATA_ROOT 用于把数据放到别处
-# （例如外接磁盘），此时仍按 <root>/<env>/ 组织。
+# 默认 ~/WorkBuddy/IndustryChain-data/。IC_DATA_ROOT 用于把数据放到别处
+# （例如外接磁盘、CI 临时目录），其下仍按 prod/ 与 test/<sandbox>/ 组织。
 _default_root = Path.home() / "WorkBuddy" / "IndustryChain-data"
-_data_root = Path(os.environ.get("IC_DATA_ROOT", "").strip() or _default_root).expanduser()
-BASE = _data_root / ENV
+DATA_ROOT = Path(os.environ.get("IC_DATA_ROOT", "").strip() or _default_root).expanduser()
+TEST_ROOT = DATA_ROOT / "test"
+
+# 旧共享 test/ 下曾有这些目录；它们不能作为沙盒 id，避免把旧目录当沙盒删除。
+_RESERVED_SANDBOX_IDS = {
+    "data", "derived", "docs", "fin", "marts", "raw", "reports", "runs",
+    "work", "web-dist", "web-public", "logs", "prod",
+}
+_SANDBOX_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+
+
+def git_branch() -> str:
+    """当前 worktree 的分支名；detached 时用 detached-<短 commit>。"""
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        branch = r.stdout.strip()
+        if r.returncode == 0 and branch and branch != "HEAD":
+            return branch
+        r = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "--short=7", "HEAD"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        short = r.stdout.strip() or "unknown"
+        return f"detached-{short}"
+    except (OSError, subprocess.SubprocessError):
+        return ROOT.name
+
+
+def slugify_sandbox(raw: str) -> str:
+    """把分支/worktree 名转成小写连字符 slug；非 ASCII 分支退回哈希。"""
+    s = re.sub(r"[^a-z0-9]+", "-", raw.strip().lower()).strip("-")
+    if not s:
+        s = "sb-" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:10]
+    if len(s) > 48:
+        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8]
+        s = s[:39].rstrip("-") + "-" + digest
+    if s in _RESERVED_SANDBOX_IDS:
+        s = "sb-" + s
+    return s
+
+
+def validate_sandbox_id(value: str) -> str:
+    """显式 sandbox id 的硬校验：防路径逃逸、防撞旧共享目录。"""
+    if not _SANDBOX_RE.match(value) or value in _RESERVED_SANDBOX_IDS:
+        raise SystemExit(
+            f"非法 IC_TEST_SANDBOX={value!r}：只允许小写字母/数字/连字符，"
+            f"长度 1-64，且不能是旧共享目录名（{', '.join(sorted(_RESERVED_SANDBOX_IDS))}）"
+        )
+    return value
+
+
+def resolve_test_sandbox_id() -> str:
+    """当前 test 沙盒 id：IC_TEST_SANDBOX 显式优先，否则跟随 git 分支。"""
+    explicit = os.environ.get("IC_TEST_SANDBOX", "").strip()
+    if explicit:
+        return validate_sandbox_id(explicit)
+    return validate_sandbox_id(slugify_sandbox(git_branch()))
+
+
+if ENV == "prod":
+    SANDBOX = ""
+    BASE = DATA_ROOT / "prod"
+else:
+    SANDBOX = resolve_test_sandbox_id()
+    BASE = TEST_ROOT / SANDBOX
 
 # ---------- 随环境：数据与产物 ----------
 RAW = BASE / "raw"
@@ -85,8 +164,8 @@ DB = DERIVED / "graph.sqlite"
 RUNLOG = RUNS / "runs.jsonl"
 
 # 备份根：**跨环境共享**，不在 <env>/ 下。prod 的判断资产要能被单独留存，
-# 且 dev/test 的实验备份不该混进 prod 的恢复序列。
-BACKUP_ROOT = _data_root / "backup"
+# 且 test 的实验备份不该混进 prod 的恢复序列。
+BACKUP_ROOT = DATA_ROOT / "backup"
 # 备份覆盖判断资产与原始凭证。派生产物可重建，备份它们只是浪费空间。
 # raw/ 不是判断资产，但它是核验的锚点（原件不可再生），必须与判断一起留存。
 BACKUP_TARGETS = ("data", "fin", "work", "docs", "raw")
@@ -171,7 +250,7 @@ def assert_writable(path: Path) -> None:
             f"prod 策展数据只读，拒绝写入：{path}\n"
             f"  原因：prod 的 data/ fin/ work/ docs/ 是判断资产，仓外数据没有版本历史，覆盖即丢失。\n"
             f"  写判断请用 IC_ENV=prod IC_ALLOW_PROD_WRITE=1（先 make backup ENV=prod）；\n"
-            f"  dev 是一次性快照，只用于口径/结构试验，写进去的结论不会回流。"
+            f"  test 沙盒只用于隔离试验，写进去的结论不会回流 prod。"
         )
 
 
@@ -188,4 +267,5 @@ def ensure_layout() -> None:
 def describe() -> str:
     """环境自述，供 CLI 与日志使用。"""
     mode = "只读" if (ENV == "prod" and not prod_write_allowed()) else "可写"
-    return f"{ENV}（数据根 {BASE}，策展区{mode}）"
+    label = f"{ENV}[{SANDBOX}]" if SANDBOX else ENV
+    return f"{label}（数据根 {BASE}，策展区{mode}）"

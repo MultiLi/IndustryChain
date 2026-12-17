@@ -1,19 +1,21 @@
 # IndustryChain 本地工作流入口。
 #
-# 环境：通过 IC_ENV 切换 prod（默认）| dev | test。
-#   make ci                  # prod 全量门禁
-#   make ci ENV=test         # test 环境门禁（固定小样本，秒级）
-#   make data ENV=dev        # 在 dev 重跑全量能力
+# 环境：通过 IC_ENV 切换 prod（默认）| test。
+#   make ci                  # hermetic 门禁（临时 test 沙盒，本地/GitHub 共用）
+#   make ci                  # 与 make test / make idempotent 都是临时数据根
+#   make sandbox-reset       # 当前 feature 的隔离 test 沙盒（端口从 18788 起）
+#   make preview ENV=test    # 启动当前 feature 沙盒预览
+#   make cd                  # 本地 CD：验证 GitHub CI 绿后部署 prod（8787）
 #
-# 数据在代码仓之外（~/WorkBuddy/IndustryChain-data/<env>/，IC_DATA_ROOT 可覆盖）。
-# prod 策展数据只读，prod 下 `make data` / `make dist` 会被守卫拒绝——
-# 出 prod 报告请显式声明：make dist ENV=prod ALLOW_PROD_WRITE=1
+# 数据在代码仓之外（~/WorkBuddy/IndustryChain-data/，IC_DATA_ROOT 可覆盖）：
+#   prod/                    # 唯一正式环境
+#   test/<sandbox-id>/       # 每个 feature/worktree 独立沙盒，合入 main 后清理
 #
 # 设计原则：
 #   - 运行时零第三方依赖，CI 只依赖 Python 本身 + 显式声明的 dev 工具。
-#   - 每个 target 只做一件事，可单独运行也可组合。
-#   - 失败即非零退出码，git hooks 与 CI 都靠退出码判断。
-#   - 环境只切数据与产物，不切代码与契约（schema/ capabilities.toml 三环境共享）。
+#   - 每次门禁在一次性 temp 数据根跑合成种子，不触碰真实 prod / feature 沙盒。
+#   - 每个 target 只做一件事，脚本是唯一实现，CI 不另写检查逻辑。
+#   - 环境只切数据与产物，不切代码与契约（schema/ capabilities.toml 共享）。
 
 PY      ?= python3
 RUFF    ?= $(shell command -v ruff 2>/dev/null || echo $(PY) -m ruff)
@@ -26,20 +28,26 @@ export IC_ENV := $(ENV)
 # prod 策展数据默认只读。置 1 表示"我明确要改判断资产"。
 export IC_ALLOW_PROD_WRITE := $(ALLOW_PROD_WRITE)
 
-# 幂等性验证要连跑两次全量能力，必然写 work/ 与派生产物。
-# prod 策展区只读，跑不了——所以恒定用 test 环境（固定小样本，可复现、秒级）。
-# 这不是绕过守卫：幂等性验证的是"重跑是否稳定"，与数据内容无关。
-IDEM_ENV := test
-export IC_ENV_IDEMPOTENT := $(IDEM_ENV)
+# test 沙盒 id：显式 IC_TEST_SANDBOX 优先，否则跟随当前 git 分支。
+ifeq ($(ENV),test)
+ifeq ($(origin IC_TEST_SANDBOX),undefined)
+IC_TEST_SANDBOX := $(shell $(PY) -c 'from ic import config; print(config.resolve_test_sandbox_id())')
+endif
+export IC_TEST_SANDBOX
+endif
 
 .DEFAULT_GOAL := help
 
-.PHONY: help ci lint arch test check data idempotent typecheck build dist smoke preview env seed backup backups desk desk-goals desk-agent desk-next desk-review desk-status desk-publish clean
+.PHONY: help ci lint arch test check data idempotent typecheck publish build release dist smoke preview env seed \
+        sandbox sandbox-reset sandbox-rm sandbox-list sandbox-prune \
+        backup backups cd desk desk-goals desk-agent desk-next desk-review desk-status desk-publish clean
 
 help:  ## 列出可用 target
-	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo ""
-	@echo "  当前环境：$(ENV)   切换：make <target> ENV=dev|test|prod"
+	@echo "  当前环境：$(ENV)   切换：make <target> ENV=test|prod"
+	@echo "  feature 沙盒：make sandbox-reset / make preview ENV=test / make sandbox-rm"
+	@echo "  正式部署（本地执行）：make cd"
 	@echo "  prod 写策展数据：make <target> ENV=prod ALLOW_PROD_WRITE=1"
 	@echo ""
 	@echo "  内容编辑者入口（不碰代码与口径）：make desk"
@@ -48,11 +56,10 @@ help:  ## 列出可用 target
 
 # ---------------------------------------------------------------- 门禁
 
-ci: lint arch test check idempotent typecheck  ## 全量门禁：提交前必跑
-	@echo ""
-	@echo "✔ CI 全绿 [$(ENV)]"
+ci:  ## hermetic 全量门禁（临时 test 根，本地与 GitHub CI 共用）
+	@$(PY) tools/gate.py all
 
-lint:  ## 静态检查（ruff，不分环境：代码三环境共享）
+lint:  ## 静态检查（ruff，不分环境：代码两环境共享）
 	@echo "▶ lint"
 	@$(RUFF) check ic/ tools/ tests/
 
@@ -60,54 +67,80 @@ arch:  ## 架构约束自检（零依赖、模块隔离、路径真源、纯函�
 	@echo "▶ arch"
 	@$(PY) tools/arch_check.py
 
-test:  ## 单元测试（标准库 unittest，无需安装；含写操作的在 test 环境跑）
-	@echo "▶ test [$(IDEM_ENV)]"
-	@IC_ENV=$(IDEM_ENV) $(PY) -m unittest discover -s tests -t . -q
+test:  ## 单元测试（在一次性临时 test 根跑，不碰真实数据）
+	@$(PY) tools/gate.py test
 
-check:  ## 结构与语义校验（graph.validate，只读，prod 可跑）
+check:  ## 结构与语义校验（graph.validate，只读）
 	@echo "▶ check [$(ENV)]"
 	@$(PY) -m ic check
 
-idempotent:  ## 产物幂等性：连跑两次，产物必须一致（恒用 test 环境）
-	@echo "▶ idempotent [$(IDEM_ENV)]"
-	@IC_ENV=$(IDEM_ENV) $(PY) -m unittest discover -s tests -t . -k Idempotency -q
+idempotent:  ## 产物幂等性：一次性临时 test 根连跑两次
+	@$(PY) tools/gate.py idempotent
 
 # ---------------------------------------------------------------- 数据
 
-data:  ## 重跑全部 active 能力（重建 derived/ 与产物）
+data:  ## 重跑全部 active 能力（全量数据重建；可能写 work/ 队列，CD 不走这里）
 	@$(PY) -m ic run-all
 
-# ---------------------------------------------------------------- 前端
+# ---------------------------------------------------------------- 前端与发布产物
 
 typecheck:  ## 前端类型检查
 	@echo "▶ typecheck"
 	@cd web && npm run --silent typecheck
 
-build: data  ## 构建前端静态包（先重建数据）
+publish:  ## 只读发布链：从当前策展数据重建派生产物与 web-public（不写策展区）
+	@echo "▶ publish [$(ENV)]"
+	@$(PY) -m ic.desk publish --json
+
+build:  ## 构建前端静态包（outDir 跟随当前环境数据根）
+	@echo "▶ build [$(ENV)]"
 	@cd web && npm run --silent build
 
-# ---------------------------------------------------------------- 交付
+release: publish build smoke  ## 只读发布链 + 前端构建 + 产物冒烟（CD 的构建步骤）
 
-dist: build smoke  ## 出包 + 冒烟检查
-	@echo ""
-	@echo "✔ 产物就绪 [$(ENV)]：$$($(PY) -c 'from ic import config; print(config.WEB_DIST)')"
-	@echo "  预览：make preview ENV=$(ENV)"
+dist: release  ## 兼容旧入口：等同 make release
 
 smoke:  ## 产物冒烟检查（不依赖浏览器）
 	@echo "▶ smoke [$(ENV)]"
 	@$(PY) tools/smoke_dist.py
 
-preview:  ## 起本地服务（可写回核验结果），默认 127.0.0.1:$(PORT)
-	@echo "本地服务 [$(ENV)]：http://127.0.0.1:$(PORT)"
-	@$(PY) -m ic.serve $(PORT)
+preview:  ## 本地服务：prod 默认 127.0.0.1:8787；test 用当前 feature 沙盒端口（18788+）
+	@if [ "$(ENV)" = "test" ]; then \
+		$(PY) tools/sandbox.py preview; \
+	else \
+		echo "本地服务 [$(ENV)]：http://127.0.0.1:$(PORT)"; \
+		$(PY) -m ic.serve $(PORT); \
+	fi
 
-# ---------------------------------------------------------------- 环境
+# ---------------------------------------------------------------- 环境与 feature 沙盒
 
-env:  ## 显示当前环境与路径映射
-	@$(PY) -c "from ic import config as c; print('环境 :', c.describe()); print('数据 :', c.CURATED); print('产物 :', c.WEB_DIST); print('契约 :', c.SCHEMA, '(三环境共享)')"
+env:  ## 显示当前环境、数据根与沙盒端口
+	@$(PY) -c "from ic import config as c; print('环境 :', c.describe()); print('数据 :', c.CURATED); print('产物 :', c.WEB_DIST); print('契约 :', c.SCHEMA, '(两环境共享)')"
+	@if [ "$(ENV)" = "test" ]; then $(PY) tools/sandbox.py show; fi
 
-seed:  ## 生成 dev/test 种子数据：make seed ENV=test
-	@$(PY) tools/seed_env.py $(ENV)
+seed:  ## 重建当前 feature 的 test 沙盒种子（仅支持 ENV=test）
+	@if [ "$(ENV)" != "test" ]; then echo "seed 仅支持 test 沙盒：make seed ENV=test"; exit 2; fi
+	@$(PY) tools/sandbox.py reset
+
+sandbox:  ## 查看当前 feature 的 test 沙盒（id/路径/端口）
+	@$(PY) tools/sandbox.py show
+
+sandbox-reset:  ## 重建当前 feature 的 test 沙盒（分配/保留沙盒端口）
+	@$(PY) tools/sandbox.py reset
+
+sandbox-rm:  ## 删除当前 feature 的 test 沙盒（仅 test/<id>，不碰 prod）
+	@$(PY) tools/sandbox.py remove
+
+sandbox-list:  ## 列出所有 feature test 沙盒与端口
+	@$(PY) tools/sandbox.py list
+
+sandbox-prune:  ## 清理已合入 main 的 feature 沙盒
+	@$(PY) tools/sandbox.py prune
+
+# ---------------------------------------------------------------- 交付（本地 CD）
+
+cd:  ## 本地 CD：校验 GitHub CI 绿 → 备份 → 只读构建冒烟 → 切换 → 重启 → 健康检查
+	@$(PY) tools/cd.py
 
 # ---------------------------------------------------------------- 内容工作台
 
@@ -134,7 +167,7 @@ desk-publish:  ## 内容侧发布：重建派生产物，让刚写的判断在�
 
 # ---------------------------------------------------------------- 备份
 
-backup:  ## 备份当前环境策展区（data/ fin/ work/，带校验和；只读动作，prod 无需放行）
+backup:  ## 备份当前环境策展区（data/ fin/ work/ docs/ raw/，带校验和；只读动作）
 	@$(PY) -m tools.backup create
 
 backups:  ## 列出全部备份；校验某一份：make backups VERIFY=<备份名>
@@ -143,7 +176,7 @@ backups:  ## 列出全部备份；校验某一份：make backups VERIFY=<备份�
 
 # ---------------------------------------------------------------- 清理
 
-clean:  ## 清掉可重建的缓存（当前环境的派生库与前端产物）
+clean:  ## 清掉当前环境可重建缓存（派生库与前端产物）
 	@rm -rf $$($(PY) -c 'from ic import config; print(config.DERIVED)')/*.sqlite
 	@rm -f $$($(PY) -c 'from ic import config; print(config.MARTS_DB)')
 	@rm -rf $$($(PY) -c 'from ic import config; print(config.WEB_DIST)')

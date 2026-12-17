@@ -62,7 +62,8 @@ make preview                        # 本地工作台（默认 127.0.0.1:8787）
 
 ### 存储分层（按"谁写、能否重建"划分，不按数据种类）
 
-数据与产物全部落在**代码仓之外**：`~/WorkBuddy/IndustryChain-data/<env>/`（`IC_DATA_ROOT` 可覆盖）。
+数据与产物全部落在**代码仓之外**：`~/WorkBuddy/IndustryChain-data/`（`IC_DATA_ROOT` 可覆盖）。
+正式环境固定 `prod/`；每个开发 feature/worktree 在 `test/<sandbox-id>/` 拥有独立隔离沙盒（合成种子，端口从 18788 起）。
 代码仓只有代码与契约。仓内任何操作（切分支、rebase、`git clean`、worktree 切换）都碰不到判断资产。
 
 | 层 | 路径（相对数据根） | 谁写 | 可否重建 | prod 写入 |
