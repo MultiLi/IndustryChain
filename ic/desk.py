@@ -15,12 +15,12 @@
 
 所有子命令支持 `--json`，输出统一信封 `{"ok", "command", "data"|"error"}`。
 写命令必须显式声明内容席位：`--seat technical|research|macro` 或环境变量 `IC_SEAT`；
-字段、表、行与复核 scope 的合法性由 schema/seats.json + ic/seats.py 校验。
+字段、表、行与复核 scope 的合法性由 领域包 seats.json（domains/<domain>/seats.json） + ic/seats.py 校验。
 
 ## 边界
 
-- 职责原则真源是 docs/COLLAB.md；可执行权限矩阵唯一落点是 schema/seats.json。
-- 产品／架构／研发一体化角色负责代码、schema、枚举、口径、能力实现、写守卫、前端、测试；
+- 职责原则真源是 docs/COLLAB.md；可执行权限矩阵唯一落点是 领域包 seats.json（domains/<domain>/seats.json）。
+- 产品／架构／研发一体化角色负责代码、领域包（domains/）、枚举、口径、能力实现、写守卫、前端、测试；
   内容席位只写归属自己的判断数据，不跑能力、不构建前端、不改契约。
 - 写回（含 review）默认自动发布派生产物；发布白名单只允许输出落在派生区的能力，不写判断资产。
 - 清单、枚举、字段与缺口从 seats / tables / content / judgment 现算，不另抄口径。
@@ -47,7 +47,7 @@ BRIEF = f"""\
 内容工作台 · IndustryChain
 环境：{config.describe()}
 
-分工原则见 docs/COLLAB.md；可执行权限矩阵见 schema/seats.json。
+分工原则见 docs/COLLAB.md；可执行权限矩阵见 领域包 seats.json（domains/<domain>/seats.json）。
 内容侧三个席位：technical（技术专家）、research（行研专家）、macro（宏观研究者）。
 写命令必须显式声明席位：--seat technical|research|macro，或设置 IC_SEAT。
 
@@ -80,8 +80,8 @@ BRIEF = f"""\
   写回成功后自动重建派生产物；批量连写可加 --no-publish，最后 publish 一次。
   不虚构数字；promote 必须引用 raw 原件且摘录能在原件中找到；状态变量必须写口径 basis。
 
-架构动作（产品/架构/研发一体化角色负责）：代码、schema、枚举、口径、能力实现、前端、写守卫。
-  ✗ 内容席位不改 ic/ tools/ tests/ web/ schema/ capabilities.toml
+架构动作（产品/架构/研发一体化角色负责）：代码、领域包（domains/）、枚举、口径、能力实现、前端、写守卫。
+  ✗ 内容席位不改 ic/ tools/ tests/ web/ domains/ capabilities.toml
   ✗ 不跑 make ci / make data / make build / python3 -m ic run
   ✗ 不直接编辑结构化数据库（绕过 store 守卫与校验）
 """
@@ -209,7 +209,7 @@ def _owned_state_count(seat: str) -> int:
 def goals() -> list[dict]:
     """按内容席位给出目标、实时缺口、命令、完成判据与禁令。
 
-    权限与归属来自 schema/seats.json；复核待办来自统一判断投影。
+    权限与归属来自 领域包 seats.json（domains/<domain>/seats.json）；复核待办来自统一判断投影。
     """
     pending = _pending_rows()
     proj = judgment.projection()
@@ -333,7 +333,7 @@ def goals() -> list[dict]:
                 "--col subst_level <1-5> --col evidence <A|B|C> --seat technical --json",
             ],
             "done_when": "行已写入且 make check 通过；note 写清判断依据",
-            "not_this": "结构数据不是代码/schema；但也不是人人可写。能力侧新增/修订归技术专家，校验仍强制。",
+            "not_this": "结构数据不是代码/领域包；但也不是人人可写。能力侧新增/修订归技术专家，校验仍强制。",
         },
         {
             "goal_id": "judge-candidate",
@@ -540,7 +540,7 @@ def agent_manifest() -> dict:
         "start_here": "写命令必须声明席位：--seat technical|research|macro（或 IC_SEAT）。"
                       "先跑 goals --seat <席位> --json 拿目标、实时缺口与完成判据。",
         "seats": {k: v["name"] + "：" + v["owns"] for k, v in seats.matrix()["seats"].items()},
-        "architecture_note": "产品/架构/前后端研发为同一个一体化角色，拥有代码、schema、枚举、"
+        "architecture_note": "产品/架构/前后端研发为同一个一体化角色，拥有代码、领域包（domains/）、枚举、"
                              "口径、能力实现、写守卫与前端；不写内容判断列。角色原则见 docs/COLLAB.md。",
         "environment": {
             "describe": config.describe(),
@@ -669,7 +669,7 @@ def agent_manifest() -> dict:
             "复核分 scope 且盲态独立；不得用 verify 覆盖他人结论表达不同意",
         ],
         "forbidden": [
-            "内容席位改 ic/ tools/ tests/ web/ schema/ capabilities.toml",
+            "内容席位改 ic/ tools/ tests/ web/ domains/ capabilities.toml",
             "跑 make ci / make data / make build / python3 -m ic run",
             "改口径（优先级公式、权重、枚举取值、席位矩阵）",
             "直接编辑 data/store.sqlite 等策展数据库",

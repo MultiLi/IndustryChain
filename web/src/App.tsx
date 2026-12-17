@@ -169,7 +169,7 @@ export default function App() {
 
   const graph = useMemo(() => {
     if (!data) return null
-    // 拓扑推断只用流动边；compat 边保留在数据里供展示，但不进邻接表
+    // 拓扑推断只用流动边；领域包声明的非流边保留在数据里供展示，但不进邻接表
     const flow = data.edges.filter((e) => !nonFlowTypes(data.framework).includes(e.type))
     const adj = buildAdj(flow)
     return { adj, rev: buildReverse(adj) }
@@ -210,7 +210,7 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <h1>IndustryChain</h1>
-          <span className="sub">AI 算力产业链依赖网络</span>
+          <span className="sub">{data.framework.domain?.name ?? '分层结构知识引擎'}</span>
         </div>
         <div className="meta">
           <span className={local ? 'mode local' : 'mode readonly'}>

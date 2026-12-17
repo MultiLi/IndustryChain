@@ -276,7 +276,7 @@ class JudgmentProjection(_TempEnv):
 
 
 class SeatMatrixContract(unittest.TestCase):
-    """schema/seats.json 必须覆盖所有可写内容表，不能有漏项默认放权。"""
+    """领域包 seats.json 必须覆盖所有可写内容表，不能有漏项默认放权。"""
 
     def test_matrix_covers_all_writable_tables_and_all_seats(self):
         m = seats.matrix()

@@ -2,7 +2,7 @@
 
 前端要能看到「我们凭什么这么推」：四层怎么分、每层核验预算怎么配、优先级公式是什么、
 每张表有哪些列与枚举约束、候选能力有哪些待人判断。这些全部来自真源
-（schema/framework.json + ic/tables.py + capabilities.toml），**不在前端硬编码**——
+（domains/<domain>/framework.json + ic/tables.py + capabilities.toml），**不在前端硬编码**——
 两份真源必然漂移，漂移后页面会一本正经地展示一套不存在的口径。
 
 表结构从 TABLES 声明导出而非从数据库反射：声明才是「表应该长什么样」，
@@ -10,7 +10,7 @@ SQLite 表只是当前数据。两者不一致时 graph.validate 会报错，不
 """
 from __future__ import annotations
 
-from .. import config, registry, store, tables
+from .. import config, domain, registry, store, tables
 
 
 def _dump(name: str, payload) -> None:
@@ -86,6 +86,7 @@ def run(ctx) -> dict:
     _dump("framework", {
         "version": F["version"],
         "principle": F["principle"],
+        "domain": {**domain.pack(), "fingerprint": domain.fingerprint()},
         "tiers": tiers,
         "pipeline": F["pipeline"],
         "rules": F["rules"],

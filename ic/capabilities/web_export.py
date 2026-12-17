@@ -16,6 +16,9 @@ def _dump(name: str, payload) -> None:
 
 
 def run(ctx) -> dict:
+    B = tables.buckets()
+    non_flow = set(B["non_flow_types"])
+    sp_threshold = B["single_point_threshold"]
     con = store.open_db(config.DB)
     try:
         nodes = [dict(r) for r in con.execute("SELECT * FROM nodes")]
@@ -75,7 +78,7 @@ def run(ctx) -> dict:
         # 按边数会让导航上的数字虚高（一个客户一条边），与单点页行数对不上。
         "single_point_candidates": sum(
             1 for g in graphops.single_point_groups(
-                [e for e in edges if e["type"] not in config.NON_FLOW_TYPES]
+                [e for e in edges if e["type"] not in non_flow], threshold=sp_threshold
             ) if not g["alt_suppliers"]
         ),
         "capabilities": len(capabilities),

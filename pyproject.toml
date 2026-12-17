@@ -8,7 +8,7 @@ packages = ["ic", "ic.capabilities"]
 [project]
 name = "industrychain"
 version = "0.1.0"
-description = "AI 算力产业链依赖网络：分层数据 + 能力注册 + 统一调度"
+description = "分层、可核验的结构知识引擎（领域包驱动，默认 AI 算力产业链）"
 requires-python = ">=3.11"
 # 运行时零第三方依赖：tomllib / sqlite3 / http.server 全部来自标准库。
 # 这条约束是刻意的——CI 只需 Python 本身，不存在"锁文件过期导致流水线挂掉"。
@@ -37,5 +37,5 @@ ignore = ["B008", "RUF001", "RUF002", "RUF003", "PLC0415"]
 [tool.ruff.lint.per-file-ignores]
 # 能力实现允许较长的中文注释行。
 "ic/capabilities/*.py" = ["E501"]
-# 种子数据按行列出字段值，一行就是一条记录；拆行反而看不出列对应关系。
+# 种子生成器允许按行列出字段值；种子数据现已移入领域包 seed.json。
 "tools/seed_env.py" = ["E501"]

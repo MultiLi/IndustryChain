@@ -156,6 +156,8 @@ export interface Priority {
   formula: string
   terms: PriorityTerm[]
   verifiability_weight: Record<string, number>
+  role_weight?: Record<string, number>
+  subst_weight?: number
   reach_cap: number
 }
 
@@ -174,12 +176,22 @@ export interface CapabilityDecl {
 export interface Framework {
   version: number
   principle: string
+  /** 领域包身份：id / version / 指纹由后端 framework.export 写入 */
+  domain?: { id: string; name: string; version: number; description: string; fingerprint: string }
   tiers: Tier[]
   pipeline: PipelineStep[]
   rules: string[]
   priority: Priority
-  buckets: { core_evidence: string[]; shadow_evidence: string[]; non_flow_types: string[] }
-  /** 空列的口径说明：key 是表名或「表.列」，由 schema/framework.json 维护 */
+  buckets: {
+    core_evidence: string[]
+    shadow_evidence: string[]
+    non_flow_types: string[]
+    hard_relations?: string[]
+    soft_relations?: string[]
+    sole_roles?: string[]
+    single_point_threshold?: number
+  }
+  /** 空列的口径说明：key 是表名或「表.列」，由领域包 framework.json 维护 */
   field_notes: Record<string, string>
   subst_meaning: Record<string, string>
   enum_labels: Record<string, Record<string, string>>
@@ -426,7 +438,7 @@ export interface Dataset {
 }
 
 /**
- * 枚举标签与口径一律来自 framework.json（真源 schema/framework.json + ic/tables.py）。
+ * 枚举标签与口径一律来自 framework.json（真源 domains/<domain>/framework.json + ic/tables.py）。
  * 曾经在前端硬编码过一份，与后端 enums.json 漂移后页面会一本正经地展示不存在的口径。
  */
 export function label(fw: Framework, group: string, value: string): string {
@@ -443,7 +455,7 @@ export function tierOrder(fw: Framework): string[] {
 }
 
 /**
- * 层级展示顺序与标签全部来自 framework.json（真源：schema/framework.json + enums.json）。
+ * 层级展示顺序与标签全部来自 framework.json（真源：domains/<domain>/framework.json + enums.json）。
  * 曾在前端硬编码过一份 LAYER_ORDER / LAYER_LABEL，与后端漂移后页面会展示不存在的口径。
  */
 export function layerOrder(fw: Framework): string[] {
@@ -453,7 +465,7 @@ export function layerOrder(fw: Framework): string[] {
 /**
  * compat（模型/软件已适配某芯片）不是物料或资金流动，不参与断供传导与割边判定。
  * 混入会让"某国产 GPU 断供 → 模型公司失联"被算出来，而实际只是少一个可选平台。
- * 口径来自 framework.buckets.non_flow_types，与后端 ic/config.py 的 NON_FLOW_TYPES 同源。
+ * 口径来自领域包 framework.buckets.non_flow_types，与后端 verify_queue/topology/judgment 同源。
  */
 export function nonFlowTypes(fw: Framework): string[] {
   return fw.buckets.non_flow_types

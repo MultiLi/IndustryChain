@@ -1,9 +1,9 @@
 # GitHub Actions CI —— 权威按需门禁。
 #
 # 路径分类（tools/ci_changes.py）：
-#   - backend：ic/ tools/ tests/ schema/ capabilities.toml pyproject.toml Makefile
+#   - backend：ic/ tools/ tests/ domains/ capabilities.toml pyproject.toml Makefile
 #              .githooks/ .github/workflows/ → 后端静态/架构/单测/校验/幂等/内容发布闭环
-#   - web：web/ 以及 schema/ Makefile pyproject.toml .github/workflows/ → 前端 typecheck/构建/冒烟
+#   - web：web/ 以及 domains/ Makefile pyproject.toml .github/workflows/ → 前端 typecheck/构建/冒烟
 #   - hygiene：任何 PR/push 都检查改动路径不得包含 data/ 等数据与产物
 #   - workflow_dispatch 全量运行 backend + web
 #   - 仅 docs/README/AGENTS/skills 改动：changes + hygiene + 聚合 ci，backend/web skipped

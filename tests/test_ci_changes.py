@@ -26,7 +26,7 @@ class ClassifyByChangedPaths(unittest.TestCase):
             self.assertEqual(ci_changes.classify([p]), {"backend": False, "web": True}, p)
 
     def test_orchestration_contract_changes_trigger_both(self):
-        for p in ("Makefile", "pyproject.toml", "schema/framework.json",
+        for p in ("Makefile", "pyproject.toml", "domains/ai-compute/framework.json",
                   ".github/workflows/ci.yml"):
             self.assertEqual(ci_changes.classify([p]), {"backend": True, "web": True}, p)
 
@@ -48,7 +48,7 @@ class ForbiddenDataPaths(unittest.TestCase):
 
     def test_source_docs_and_tests_are_allowed(self):
         for p in ("ic/config.py", "tools/cd.py", "tests/test_raw.py", "docs/WORKFLOW.md",
-                  "web/src/App.tsx", "schema/seats.json", "capabilities.toml"):
+                  "web/src/App.tsx", "domains/ai-compute/seats.json", "capabilities.toml"):
             self.assertFalse(ci_changes.is_forbidden_path(p), p)
 
 

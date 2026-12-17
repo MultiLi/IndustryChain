@@ -13,7 +13,7 @@ reviews 的复核记录。status / goals / reviewable / validate / web.export
 """
 from __future__ import annotations
 
-from . import config, graphops, tables
+from . import graphops, tables
 
 
 def _blank_target(tier: str, ref: str) -> dict:
@@ -26,32 +26,39 @@ def weight_bearing_map(data: dict[str, list[dict]] | None = None) -> dict[tuple[
     """承重目标 -> 原因列表。全部由当前数据现算，不维护人工名单。"""
     if data is None:
         data = {n: tables.read_table(n) for n in tables.TABLES}
+    B = tables.buckets()
+    core_evidence = set(B["core_evidence"])
+    non_flow = set(B["non_flow_types"])
+    hard_relations = set(B["hard_relations"])
+    sole_roles = set(B["sole_roles"])
+    sp_threshold = B["single_point_threshold"]
     reasons: dict[tuple[str, str], set[str]] = {}
 
     def add(tier: str, ref: str, why: str) -> None:
         reasons.setdefault((tier, ref), set()).add(why)
 
     for e in data["edges"]:
-        if e.get("last_verified") and e.get("evidence") in config.CORE_EVIDENCE:
+        if e.get("last_verified") and e.get("evidence") in core_evidence:
             add("company", e["id"], "core")
     for e in data["capability_edges"]:
-        if e.get("last_verified") and e.get("evidence") in config.CORE_EVIDENCE:
+        if e.get("last_verified") and e.get("evidence") in core_evidence:
             add("capability", e["id"], "core")
 
-    flow = [e for e in data["edges"] if e["type"] not in config.NON_FLOW_TYPES]
-    for g in graphops.single_point_groups(flow):
+    flow = [e for e in data["edges"] if e["type"] not in non_flow]
+    for g in graphops.single_point_groups(flow, threshold=sp_threshold):
         if not g["alt_suppliers"]:
             for eid in g["edge_ids"]:
                 add("company", eid, "single_point")
 
-    requires = [e for e in data["capability_edges"] if e["relation"] == "requires"]
-    for g in graphops.single_point_groups(requires, alt_field="alt_capabilities"):
+    requires = [e for e in data["capability_edges"] if e["relation"] in hard_relations]
+    for g in graphops.single_point_groups(
+            requires, threshold=sp_threshold, alt_field="alt_capabilities"):
         if not g["alt_suppliers"]:
             for eid in g["edge_ids"]:
                 add("capability", eid, "single_point")
 
     for h in data["capability_holders"]:
-        if h.get("role") == "sole":
+        if h.get("role") in sole_roles:
             add("holder", h["id"], "sole")
 
     return {k: sorted(v) for k, v in reasons.items()}

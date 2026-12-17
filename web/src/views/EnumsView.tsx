@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Framework } from '../types'
 
 /**
- * 枚举字典：信息网络的取值域与中文标签（真源 schema/enums.json）。
+ * 枚举字典：信息网络的取值域与中文标签（真源领域包 enums.json）。
  *
  * 它属于「信息网络」——数据的合法取值与含义；不是判断口径（那是「判断口径」页），
  * 也不是工作台能力。前端只渲染真源，不另抄一份标签。
@@ -34,7 +34,7 @@ export default function EnumsView({ fw }: { fw: Framework }) {
       <div className="note-box">
         <strong>枚举是信息网络的取值域与中文标签</strong>
         <span>
-          来自 <code>schema/enums.json</code>（随 <code>framework.json</code> 导出），
+          来自当前领域包的 <code>enums.json</code>（随 <code>framework.json</code> 导出），
           共 {groupCount} 组 / {total} 个取值。改枚举等于改数据模型，须走架构侧；前端不另抄标签。
         </span>
       </div>

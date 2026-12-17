@@ -1,24 +1,20 @@
 """生成核验任务队列：能力依赖 + 能力持有 + 公司关系 -> store.sqlite#verify_queue。
 
 这是人机协作的入口。核验预算按**稳定性**分配，是本项目最贵的一笔开销，
-因此排序口径必须经得起推敲：
+因此排序口径必须经得起推敲。公式与全部权重**只写在领域包** framework.json：
 
-    priority = 分层权重 + 不可替代性 × 100 + 可核验性 + min(下游可达, 20)
+    priority = 分层 queue_weight + 不可替代性 × subst_weight + 可核验性权重
+               + min(下游可达, reach_cap)
 
-- 分层权重：能力依赖 +1000，能力持有 +500，公司关系 +0。
-  能力依赖一次核验管多年（技术依赖以 5–10 年计），公司关系按季度变化且最容易被公开信息覆盖。
-  能力持有介于两者之间：持有关系按季度到年变化，但**它决定「某能力断供后谁能补位」**，
-  错一条传导就错一片，因此排在能力依赖之后、公司关系之前。
-  预算按稳定性分配，而不是按"看起来重要"分配。
-- 不可替代性：能力依赖/公司关系用边的 `subst_level`；能力持有不是供给依赖，
-  改用 `role` 折算——`sole` 错一条，该能力的单点判定就整个翻转。
-  **不虚构 subst_level**：能力持有行的该列留空，由 role 单独计分。
-- 可核验性：disclosed +60 / semi +30 / opaque +0 / 未登记 +0。
-  蔡司 SMT 是私有公司、无公开披露，把它排在 ASML→台积电 之前是浪费核验预算。
-  未登记不加分也不减分——不因"还没判断"而惩罚，但也不假装它可核验。
-- 下游可达**封顶 20**，只做同分 tiebreak。
-  旧公式（不可替代性×10 + 下游可达）让链长当关键性：可达规模无上限，链越长分越高，
-  于是蔡司 SMT 压过 ASML→台积电。封顶后它无法翻转排序。
+- 分层权重按稳定性分配（AI 算力链默认：能力依赖 > 能力持有 > 公司关系）；
+- 能力依赖/公司关系用边的 `subst_level`；能力持有用 `role_weight` 折算，
+  **不虚构 subst_level**（该列留空）；
+- 可核验性按 `verifiability_weight` 加分，未登记用空串键（默认 0）；
+- 下游可达由 `reach_cap` 封顶，只做同分 tiebreak，不能让链长冒充关键性；
+- 哪些边类型是非流关系、哪些 relation 算硬依赖，同样由领域包 buckets 决定。
+
+代码不保留任何权重常量镜像——过去 framework.json 只是说明书、要和代码常量对账，
+改配置换领域会直接不一致。现在配置即执行口径。
 
 人工填写的字段（证据摘录、复核人、结论）必须跨次运行保留，重跑不得覆盖人的工作。
 已核验且未过复验周期的记录自动移出队列；verify_by 过期的重新入队（reason=expired）。
@@ -27,19 +23,10 @@ from __future__ import annotations
 
 from datetime import date
 
-from .. import config, graphops, tables
+from .. import graphops, tables
 
 HUMAN_FIELDS = ("evidence_excerpt", "reviewer", "decision", "decided_at")
 HEADER = tables.WORK_TABLES["verify_queue"].header
-
-TIER_WEIGHT = {"capability": 1000, "holder": 500, "company": 0}
-VERIFIABILITY_WEIGHT = {"disclosed": 60, "semi": 30, "opaque": 0, "": 0}
-REACH_CAP = 20
-
-# 能力持有关系没有 subst_level（它不是供给依赖），用 role 折算不可替代性。
-# sole = 唯一持有者：这条错了，该能力的单点判定整个翻转，与 subst=5 同级。
-# 刻意不写进 subst_level 列——那个字段的语义是"替代需多久"，role 回答的是"有几个持有者"。
-ROLE_WEIGHT = {"sole": 500, "primary": 300, "secondary": 100, "qualified": 100, "developing": 100}
 
 
 def _iso(v: str) -> date | None:
@@ -63,17 +50,18 @@ def _pending(row: dict) -> str:
     return ""
 
 
-def _priority(tier: str, row: dict, reach: int) -> int:
-    # 能力持有用 role 折算；能力依赖/公司关系用边自身的 subst_level。
-    criticality = (ROLE_WEIGHT.get(row.get("role", ""), 0) if tier == "holder"
-                   else int(row["subst_level"]) * 100)
-    return (TIER_WEIGHT[tier]
+def _priority(tier: str, row: dict, reach: int, P: dict, tier_weights: dict[str, int]) -> int:
+    # 能力持有用 role_weight 折算；其余层用边自身的 subst_level × subst_weight。
+    criticality = (P["role_weight"].get(row.get("role", ""), 0) if tier == "holder"
+                   else int(row["subst_level"]) * P["subst_weight"])
+    return (tier_weights[tier]
             + criticality
-            + VERIFIABILITY_WEIGHT.get(row.get("verifiability", ""), 0)
-            + min(reach, REACH_CAP))
+            + P["verifiability_weight"].get(row.get("verifiability", ""), 0)
+            + min(reach, P["reach_cap"]))
 
 
-def _holder_row(h: dict, caps: dict[str, dict], reason: str, reach: int, prior: dict) -> list:
+def _holder_row(h: dict, caps: dict[str, dict], reason: str, reach: int, prior: dict,
+                P: dict, tier_weights: dict[str, int]) -> list:
     """能力持有行：src=公司、dst=能力，与能力依赖/公司关系的「上游→下游」方向一致。
 
     只写 id 不写名字：名称由前端按 id 解析，这里写死一份必然与 nodes/capabilities 漂移。
@@ -81,7 +69,7 @@ def _holder_row(h: dict, caps: dict[str, dict], reason: str, reach: int, prior: 
     cap = caps.get(h["capability_id"], {})
     role = h.get("role", "")
     return [
-        "holder", h["id"], reason, _priority("holder", h, reach),
+        "holder", h["id"], reason, _priority("holder", h, reach, P, tier_weights),
         h["node_id"], h["capability_id"],
         f"持有「{cap.get('name_zh') or cap.get('name') or h['capability_id']}」"
         f"（{role}）",
@@ -93,6 +81,13 @@ def _holder_row(h: dict, caps: dict[str, dict], reason: str, reach: int, prior: 
 
 
 def run(ctx) -> dict:
+    F = tables.framework()
+    B = F["buckets"]
+    P = F["priority"]
+    tier_weights = {t["id"]: t["queue_weight"] for t in F["tiers"]}
+    non_flow = set(B["non_flow_types"])
+    hard_relations = set(B["hard_relations"])
+
     edges = ctx.table("edges")
     cap_edges = ctx.table("capability_edges")
     holders = ctx.table("capability_holders")
@@ -103,11 +98,10 @@ def run(ctx) -> dict:
         if ref:
             existing[(r.get("tier") or "company", ref)] = r
 
-    # 公司关系图：排除 compat（适配不是供给关系，见 config.NON_FLOW_TYPES）
-    g2 = graphops.build_graph([e for e in edges if e["type"] not in config.NON_FLOW_TYPES])
-    # 能力依赖图：只有 requires 构成硬依赖。enables 缺失不构成硬约束，substitutes 是替代关系，
-    # 两者都不该参与传导——与公司关系排除 compat 同一道理。
-    g0 = graphops.build_graph([e for e in cap_edges if e["relation"] == "requires"])
+    # 公司关系图：排除领域包声明的非流类型（适配/资本等不是供给关系）。
+    g2 = graphops.build_graph([e for e in edges if e["type"] not in non_flow])
+    # 能力依赖图：只有领域包声明的硬依赖参与传导；软关系不构成硬约束。
+    g0 = graphops.build_graph([e for e in cap_edges if e["relation"] in hard_relations])
 
     rows, new, kept = [], 0, 0
 
@@ -125,7 +119,7 @@ def run(ctx) -> dict:
         if reason:
             emit("capability", e["id"], lambda p, e=e, r=reason: [
                 "capability", e["id"], r,
-                _priority("capability", e, len(graphops.downstream(g0, e["src"]))),
+                _priority("capability", e, len(graphops.downstream(g0, e["src"])), P, tier_weights),
                 e["src"], e["dst"], e["item"], e["subst_level"], e["evidence"],
                 e.get("verifiability", ""), e["source_expect"], e.get("verify_by", ""),
                 *[p.get(f, "") for f in HUMAN_FIELDS],
@@ -137,14 +131,14 @@ def run(ctx) -> dict:
             # 可达取「该能力在能力依赖图里的下游」：持有关系错了，影响面就是这个能力的下游。
             reach = len(graphops.downstream(g0, h["capability_id"]))
             emit("holder", h["id"], lambda p, h=h, r=reason, reach=reach:
-                 _holder_row(h, caps, r, reach, p))
+                 _holder_row(h, caps, r, reach, p, P, tier_weights))
 
     for e in edges:
         reason = _pending(e)
         if reason:
             emit("company", e["id"], lambda p, e=e, r=reason: [
                 "company", e["id"], r,
-                _priority("company", e, len(graphops.downstream(g2, e["src"]))),
+                _priority("company", e, len(graphops.downstream(g2, e["src"])), P, tier_weights),
                 e["src"], e["dst"], e["item"], e["subst_level"], e["evidence"],
                 e.get("verifiability", ""), e["source_expect"], e.get("verify_by", ""),
                 *[p.get(f, "") for f in HUMAN_FIELDS],

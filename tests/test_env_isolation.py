@@ -34,7 +34,7 @@ def _probe(env: str, extra: dict[str, str] | None = None) -> dict[str, str]:
         "print(c.BASE);"
         "print(c.CURATED);"
         "print(c.WEB_DIST);"
-        "print(c.SCHEMA);"
+        "print(c.DOMAIN_DIR);"
         "print(c.CAPABILITIES);"
         "print(c.prod_write_allowed());"
         "print(c.SANDBOX or '<none>');"
@@ -47,7 +47,7 @@ def _probe(env: str, extra: dict[str, str] | None = None) -> dict[str, str]:
         cwd=ROOT, capture_output=True, text=True, env=env, check=True,
     )
     lines = r.stdout.strip().splitlines()
-    keys = ("env", "base", "curated", "dist", "schema", "capabilities", "writable", "sandbox")
+    keys = ("env", "base", "curated", "dist", "domain_dir", "capabilities", "writable", "sandbox")
     return dict(zip(keys, lines, strict=True))
 
 
@@ -184,12 +184,12 @@ class ContractsAreShared(unittest.TestCase):
         for env, extra in (("test", {"IC_TEST_SANDBOX": "feat-alpha"}),
                            ("test", {"IC_TEST_SANDBOX": "feat-beta"})):
             p = _probe(env, extra)
-            self.assertEqual(p["schema"], ref["schema"], "schema 必须共享")
+            self.assertEqual(p["domain_dir"], ref["domain_dir"], "领域包必须共享")
             self.assertEqual(p["capabilities"], ref["capabilities"], "capabilities.toml 必须共享")
 
     def test_schema_and_manifest_stay_in_repo(self):
         p = _probe("prod")
-        for key in ("schema", "capabilities"):
+        for key in ("domain_dir", "capabilities"):
             self.assertTrue(Path(p[key]).resolve().is_relative_to(ROOT.resolve()),
                             f"{key} 必须留在代码仓内：{p[key]}")
 

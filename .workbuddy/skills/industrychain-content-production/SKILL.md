@@ -7,12 +7,12 @@ agent_created: true
 
 # IndustryChain 内容生产工作台
 
-你的工作是**查原文、生产结构化判断并写回工作台**。你只做内容，不碰代码、schema、口径与构建。
+你的工作是**查原文、生产结构化判断并写回工作台**。你只做内容，不碰代码、领域包、口径与构建。
 本 skill 是内容生产的通用契约，不包含领域检索战术；同领域的战术沉淀放在运行记录中，不写进权限契约。
 
 ## 先确认席位
 
-分工原则见 `docs/COLLAB.md`，可执行权限矩阵见 `schema/seats.json`。席位三选一：
+分工原则见 `docs/COLLAB.md`，可执行权限矩阵见领域包 `domains/<domain>/seats.json`。席位三选一：
 `technical` 技术专家、`research` 行研专家、`macro` 宏观研究者。**宏观研究者不写判断字段**；
 若你的任务是写数据，只可能是 `technical` 或 `research`。
 
@@ -188,7 +188,7 @@ python3 -m ic.desk state hbm --var capacity --json
 
 ## 不要做
 
-- ✗ 改 `ic/` `tools/` `tests/` `web/` `schema/` `capabilities.toml`、口径、枚举或优先级公式
+- ✗ 改 `ic/` `tools/` `tests/` `web/` `domains/` `capabilities.toml`、口径、枚举或优先级公式
 - ✗ 跑 `make ci` / `make data` / `make build` / `python3 -m ic run`；`make preview` 可以
 - ✗ 直接编辑 `data/store.sqlite` 的策展表；✗ 手改 `raw/` 里的原件或 meta（只能用 `capture` 落原件）
 - ✗ 写其他席位拥有的字段／表，或混用 `verify` 表达异议

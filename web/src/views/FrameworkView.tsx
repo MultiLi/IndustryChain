@@ -9,7 +9,7 @@ import type { Dataset, Framework, TableInfo, Tier } from '../types'
  *   信息网络：表结构（本节）/ 枚举字典 —— 数据怎么组织与存储
  * 工作台自身的能力与核验优先级不在这里，在「工作台」区。
  *
- * 全部来自 framework.json（真源 schema/framework.json + ic/tables.py），本文件不复制
+ * 全部来自 framework.json（真源 domains/<domain>/framework.json + ic/tables.py），本文件不复制
  * 任何口径——复制一份就会漂移，漂移后页面会一本正经地展示不存在的规则。
  * 页面上的「还缺什么」一律由数据实算，不写死数字。
  */
@@ -142,8 +142,8 @@ function SchemaView({ fw }: { fw: Framework }) {
       <div className="note-box">
         <strong>信息网络的载体：{fw.tiers.length} 个分层下的 {all.length} 张策展表</strong>
         <span>
-          每张表归属某个知识层或支撑分组（能力依赖 / 能力持有 / 公司关系 / 状态观测 / 推导与自检 / 财务），
-          列约束、枚举与引用由 <code>schema/</code>{' '}
+          每张表归属某个知识层或支撑分组（{fw.tiers.map((t) => t.name).join(' / ')}），
+          列约束、枚举与引用由领域包 <code>domains/&lt;domain&gt;/</code> 与 <code>ic/tables.py</code>{' '}
           机械校验。这里看结构与填充率；取值的中文标签见「枚举字典」。
         </span>
       </div>

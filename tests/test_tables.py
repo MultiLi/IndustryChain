@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from ic import config, tables
+from ic import tables
 
 
 class ReadTableGuards(unittest.TestCase):
@@ -281,11 +281,12 @@ class CurrentDataPasses(unittest.TestCase):
         失效模式：研报口径的边混进 edges 表，被当成可核验关系参与传导。
         """
         data = tables.load_all()
+        B = tables.buckets()
         for e in data["edges"]:
-            self.assertIn(e["evidence"], config.CORE_EVIDENCE,
+            self.assertIn(e["evidence"], B["core_evidence"],
                           f"核心边 {e['id']} 使用了 {e['evidence']} 级证据，应在 shadow_edges")
         for s in data["shadow_edges"]:
-            self.assertIn(s["evidence"], config.SHADOW_EVIDENCE,
+            self.assertIn(s["evidence"], B["shadow_evidence"],
                           f"影子边 {s['id']} 使用了 {s['evidence']} 级证据，应升级到核心表")
 
 

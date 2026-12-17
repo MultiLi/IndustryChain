@@ -109,14 +109,14 @@ class NonFlowTypesExcluded(unittest.TestCase):
 
     def test_non_flow_excluded_by_caller(self):
         """调用方（topology 能力）负责过滤；这里验证过滤后口径正确。"""
-        from ic import config
+        from ic import tables
 
         edges = [
             E("gpu", "model", 5, type="compat"),
             E("investor", "co", 4, type="capital"),
             E("fab", "gpu", 4, type="supply"),
         ]
-        flow = [e for e in edges if e["type"] not in config.NON_FLOW_TYPES]
+        flow = [e for e in edges if e["type"] not in tables.buckets()["non_flow_types"]]
         g = graphops.build_graph(flow)
         self.assertNotIn("model", g.get("gpu", {}), "compat 边不得进入拓扑图")
         self.assertNotIn("co", g.get("investor", {}), "capital 边不得进入拓扑图")
