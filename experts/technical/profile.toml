@@ -1,0 +1,49 @@
+# 专家类型：技术专家（方法定义，与领域无关；领域职责见各领域包 responsibilities.json）
+version = 1
+id = "technical"
+name = "技术专家"
+owns = "能力依赖、技术判断、替代周期与缓冲参数"
+writes = true
+actions = ["capture", "decide_candidate"]
+review_scopes = ["evidence", "technical"]
+review_scopes_requiring_specialty = ["technical"]
+
+[[competencies]]
+id = "tech.capability_definition"
+name = "能力定义与规格"
+desc = "定义能力/工艺/物料规格节点及代际拆分；节点描述能力，不是公司、合同或产品型号。"
+
+[[competencies]]
+id = "tech.dependency_relation"
+name = "能力依赖关系"
+desc = "判定能力之间的硬依赖、使能与替代关系，并给出规格层面的证据。"
+
+[[competencies]]
+id = "tech.substitution_cycle"
+name = "可替代性与时间常数"
+desc = "判定 subst_level、替代路径、替代周期与 lead_time_months。"
+
+[[competencies]]
+id = "tech.capacity_metrics"
+name = "技术侧状态观测"
+desc = "产能、利用率、交期、良率、认证进度等技术侧观测的口径与登记。"
+
+[[competencies]]
+id = "tech.buffers"
+name = "缓冲参数"
+desc = "库存、长协、产能预留、双源比例等吸收冲击的参数。"
+
+[[competencies]]
+id = "tech.forecast_assumption"
+name = "技术侧预测与假设"
+desc = "以能力依赖或技术观测为依据的预测、承重假设与时间窗。"
+
+[[competencies]]
+id = "tech.public_annotation"
+name = "公共注释（技术侧）"
+desc = "补充 source_expect、note 等公共注释列，不因此获得他席判断列。"
+
+[[competencies]]
+id = "tech.verify_capability"
+name = "能力层核验"
+desc = "对 capability 层记录给出 promote/reject/hold 结论并锚定原件。"

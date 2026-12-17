@@ -8,13 +8,13 @@ agent_created: true
 # IndustryChain 内容工作：席位与动作路由
 
 本 skill 只做三件事：确认纵轴、确认内容席位、确认动作类型。**分工原则真源是 `docs/COLLAB.md`，
-机器可执行权限是领域包 `domains/<domain>/seats.json`；本文件不另造权限口径。**
+机器可执行权限由全局专家注册表 `experts/` + 领域职责 `domains/<domain>/responsibilities.json` 编译（见 `docs/EXPERTS.md`）；本文件不另造权限口径。**
 
 ## 第一步：先判定你属于哪条纵轴
 
 | 你要做什么 | 归属 | 入口 |
 |---|---|---|
-| 改代码、`domains/` 领域包、枚举、口径、能力实现、写守卫、测试、前端 | **产品／架构／研发一体化架构角色** | 读 `AGENTS.md` 架构一节与 `docs/WORKFLOW.md`，走 `make ci` + git；**不写判断列** |
+| 改代码、`experts/` 专家注册表、`domains/` 领域包、枚举、口径、能力实现、写守卫、测试、前端 | **产品／架构／研发一体化架构角色** | 读 `AGENTS.md` 架构一节与 `docs/WORKFLOW.md`，走 `make ci` + git；**不写判断列** |
 | 核验、补列、追加观测／预测、新增结构数据、判决候选、复核 | 内容侧 | `python3 -m ic.desk`，继续下面两步 |
 
 内容侧一切写命令必须显式声明席位：`--seat technical|research|macro`，或环境变量 `IC_SEAT`。
@@ -37,7 +37,7 @@ agent_created: true
 
 1. **内容生产**（核验、填列、追加、新增、改错、候选判决）→ 加载 `industrychain-content-production`。
 2. **复核**（“复核／质疑／第二意见／抽查一条已有结论”）→ 加载 `industrychain-content-review`。
-   先按 scope 选资格：`evidence` 技术／行研；`technical` 仅技术且需 `--domain`；`structural` 仅宏观。
+   先按 scope 选资格：`evidence` 技术／行研；`technical` 仅技术且需 `--specialty`（兼容旧名 `--domain`）；`structural` 仅宏观。
    **提交前先盲态独立取证，不看原 verdict／note／摘录，不调用 `show` 看原判断。**
 3. **只是想知道现在该做什么** → 先跑本席位 `goals`，再看对应 skill。
 
@@ -59,7 +59,7 @@ python3 -m ic.desk status --json                     # 统一投影：核验进�
 
 ## 内容席位共同禁令
 
-- ✗ 改 `ic/` `tools/` `tests/` `web/` `domains/` `capabilities.toml` 或口径、枚举、优先级公式、派生规则
+- ✗ 改 `ic/` `tools/` `tests/` `web/` `experts/` `domains/` `capabilities.toml` 或口径、枚举、优先级公式、派生规则
 - ✗ 跑 `make ci` / `make data` / `make build` / `python3 -m ic run`（`make preview` 可以，只起本地服务）
 - ✗ 直接编辑 `data/store.sqlite` 的策展表；不要绕过工作台
 - ✗ 改不属于自己席位的字段／表，或做没有资格的 scope 复核
@@ -74,7 +74,7 @@ python3 -m ic.desk status --json                     # 统一投影：核验进�
 - 需要新增列、修改枚举取值、调口径或改优先级／分桶规则
 - 需要新增一条能力实现（`capabilities.toml` 中的一项能力，而不是一条能力数据）
 - 校验报错且原因在代码／口径而非数据，或发现排序规则不合理
-- 需要新增一个专业席位、修改 `domains/<domain>/seats.json` 或权限矩阵
+- 需要新增一种专家类型（全局 `experts/`）、修改领域 `responsibilities.json` 或 competency/权限矩阵
 
 完整命令、字段与示例由 `python3 -m ic.desk agent --json` 与生产 skill 提供；
 入口约束见 `AGENTS.md`，分工与复核尺度见 `docs/COLLAB.md`。

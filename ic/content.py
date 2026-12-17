@@ -768,7 +768,7 @@ def has_conclusion(tier: str, ref_id: str) -> bool:
 
 
 def review(tier: str, ref_id: str, verdict: str, reviewer: str, reason: str,
-           note: str = "", scope: str = "", reviewer_domain: str = "",
+           note: str = "", scope: str = "", specialty: str = "",
            seat: str = "") -> str:
     """对一条**已有结论**的记录追加独立复核意见。append-only，永不覆盖原结论。
 
@@ -789,10 +789,12 @@ def review(tier: str, ref_id: str, verdict: str, reviewer: str, reason: str,
     if not reason.strip():
         raise ContentError("必须填写理由——没有理由的复核等于没复核，"
                            "尤其是 challenge：原核验人需要知道该重新查什么")
-    domain = reviewer_domain.strip()
-    if domain and domain not in tables.enums()["layer"]:
-        raise ContentError(f"reviewer_domain='{domain}' 不在领域枚举 layer 中")
-    _seat_guard(seats.ensure_review, scope, seat, domain)
+    spec = specialty.strip()
+    if spec and spec not in seats.specialties():
+        raise ContentError(
+            f"specialty='{spec}' 不在本领域包 specialties 中（可选：{', '.join(seats.specialties())}）"
+        )
+    _seat_guard(seats.ensure_review, scope, seat, spec)
 
     if record_of(tier, ref_id) is None:
         raise ContentError(f"{tier} 记录 {ref_id} 不存在——复核对象必须是真实记录。"
@@ -812,7 +814,8 @@ def review(tier: str, ref_id: str, verdict: str, reviewer: str, reason: str,
         "scope": scope,
         "verdict": verdict,
         "reviewer": reviewer.strip(),
-        "reviewer_domain": domain,
+        # 列名 reviewer_domain 是历史存储字段（reviews 表已有列），语义是本领域包的专长 specialty。
+        "reviewer_domain": spec,
         "reason": reason.strip(),
         "note": note.strip(),
     })

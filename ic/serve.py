@@ -158,7 +158,7 @@ class Handler(SimpleHTTPRequestHandler):
                     str(body.get("reason", "")).strip(),
                     str(body.get("note", "")).strip(),
                     str(body.get("scope", "")).strip(),
-                    str(body.get("domain", "")).strip(),
+                    str(body.get("specialty", body.get("domain", ""))).strip(),
                     str(body.get("seat", "")).strip(),
                 )
         except content.ContentError as e:

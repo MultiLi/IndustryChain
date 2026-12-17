@@ -13,9 +13,10 @@
 
 ## 领域包（Domain Pack）
 
-内核（代码/表结构/推理原语）领域无关；词表、规则权重、口径说明与席位矩阵属于领域，
-放在仓内 `domains/<domain>/`（`pack.toml` `enums.json` `framework.json` `seats.json`
-与可选的合成种子 `seed.json`），由 `ic/domain.py` 加载。
+内核（代码/表结构/推理原语）领域无关。专家类型（技术/行研/宏观）是全局注册表
+`experts/<type>/`（profile.toml + playbook.md）；领域包在 `domains/<domain>/`
+（`pack.toml` `enums.json` `framework.json` `responsibilities.json` 与合成种子 `seed.json`）
+只引用专家类型与 competency，由 `ic/domain.py` / `ic/experts.py` 加载。
 
 `IC_DOMAIN` 选择领域包，默认 `ai-compute`（既有 AI 算力链）。**领域与数据根必须绑定**：
 非默认领域必须显式指定 `IC_DATA_ROOT`，否则拒绝启动——防止换包后读写默认数据根里
@@ -238,6 +239,7 @@ PUBLISH_FORBIDDEN_OUTPUT_NS = ("curated", "data", "fin", "work", "docs")
 
 # ---------- 不随环境：代码与契约 ----------
 WEB = ROOT / "web"
+EXPERTS = ROOT / "experts"
 CAPABILITIES = ROOT / "capabilities.toml"
 
 

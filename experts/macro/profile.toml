@@ -1,0 +1,19 @@
+# 专家类型：宏观研究者（只做结构自洽复核与口径建议，不写判断字段）
+version = 1
+id = "macro"
+name = "宏观研究者"
+owns = "结构性复核与口径建议；不直接写判断字段"
+writes = false
+actions = []
+review_scopes = ["structural"]
+review_scopes_requiring_specialty = []
+
+[[competencies]]
+id = "macro.structural_review"
+name = "结构自洽复核"
+desc = "按 structural 封闭清单检查冲突、证据强度是否够支撑结论、承重与传导口径是否自洽。"
+
+[[competencies]]
+id = "macro.definition_advice"
+name = "口径建议"
+desc = "把结构矛盾与口径问题反馈给架构角色；只提意见，不改派生规则、不写字段。"

@@ -347,7 +347,7 @@ class Review(unittest.TestCase):
         # technical scope 仅技术且必须给领域
         with self.assertRaises(content.ContentError) as ctx:
             content.review("company", "E001", "uphold", "r", "理由",
-                           scope="technical", seat="research", reviewer_domain="memory")
+                           scope="technical", seat="research", specialty="memory")
         self.assertIn("technical", str(ctx.exception))
         with self.assertRaises(content.ContentError) as ctx:
             content.review("company", "E001", "uphold", "r", "理由",
@@ -381,7 +381,7 @@ class Review(unittest.TestCase):
     def test_technical_and_structural_return_distinct_scope_rows(self):
         from ic import tables
         content.review("company", "E001", "uphold", "tech", "工艺可行", scope="technical",
-                       seat="technical", reviewer_domain="memory")
+                       seat="technical", specialty="memory")
         content.review("company", "E001", "uphold", "macro", "结构自洽", scope="structural",
                        seat="macro")
         rows = tables.read_table("reviews")
@@ -390,7 +390,7 @@ class Review(unittest.TestCase):
 
 
 class Goals(unittest.TestCase):
-    """席位 → 目标映射；缺口与权限由实时数据与 seats.json 决定。"""
+    """席位 → 目标映射；缺口与权限由实时数据与 experts/ + responsibilities.json 编译矩阵决定。"""
 
     def test_every_goal_has_required_fields(self):
         from ic import desk, seats

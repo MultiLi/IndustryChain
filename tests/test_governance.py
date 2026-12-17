@@ -269,16 +269,17 @@ class JudgmentProjection(_TempEnv):
         with self.assertRaises(seats.SeatError):
             seats.ensure_review("structural", "research")
         with self.assertRaises(seats.SeatError):
-            seats.ensure_review("technical", "technical", domain="")
-        seats.ensure_review("technical", "technical", domain="memory")
+            seats.ensure_review("technical", "technical", specialty="")
+        seats.ensure_review("technical", "technical", specialty="memory")
         seats.ensure_review("evidence", "research")
         seats.ensure_review("evidence", "technical")
 
 
 class SeatMatrixContract(unittest.TestCase):
-    """领域包 seats.json 必须覆盖所有可写内容表，不能有漏项默认放权。"""
+    """全局专家注册表 + 领域职责矩阵必须覆盖所有可写内容表，不能有漏项默认放权。"""
 
     def test_matrix_covers_all_writable_tables_and_all_seats(self):
+        self.assertEqual(seats.validation_errors(), [])
         m = seats.matrix()
         self.assertEqual(set(m["seats"]), {"technical", "research", "macro"})
         writable = (set(content.EDITABLE_FIELDS) | set(content.APPENDABLE_TABLES)

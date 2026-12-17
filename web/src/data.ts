@@ -107,7 +107,7 @@ export interface ReviewPayload {
   reason: string
   reviewer: string
   seat: string
-  domain: string
+  specialty: string
   note?: string
 }
 

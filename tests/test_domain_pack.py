@@ -8,7 +8,7 @@
    - non_flow_types 换成 license/equity，拓扑报告按包排除并说明；
    - 优先级权重换成包里的 subst_weight=80、reach_cap=3、tier queue_weight=900/600/50，
      队列 priority 逐项等于按包计算的结果（若代码里还留着旧常量，这组断言必红）；
-   - seats.json 的 state_vars 条件归属跟着包的 state_var 键变化（新变量 backlog 归 research）。
+   - responsibilities.json 的 state_vars 条件归属跟着包的 state_var 键变化（新变量 backlog 归 research）。
 """
 from __future__ import annotations
 
@@ -260,7 +260,7 @@ class SecondDomainPackRunsWithoutCodeChanges(unittest.TestCase):
         self.assertNotIn("compat（能用）", topo)
 
     def test_state_vars_ownership_follows_pack_seat_matrix(self):
-        """新领域变量 backlog 的归属来自包的 seats.json，而不是内核里写死的 var 表。"""
+        """新领域变量 backlog 的归属来自包的 responsibilities.json，而不是内核里写死的 var 表。"""
         common = [
             "--no-publish", "--json",
             "--col", "date", "2026-12-02",
@@ -290,9 +290,15 @@ class SecondDomainPackRunsWithoutCodeChanges(unittest.TestCase):
         r = _run([sys.executable, "-m", "ic.desk", "agent", "--json", "--seat", "research"], self.env)
         payload = json.loads(r.stdout)
         self.assertTrue(payload["ok"])
-        serialized = json.dumps(payload["data"], ensure_ascii=False)
+        data = payload["data"]
+        serialized = json.dumps(data, ensure_ascii=False)
         self.assertIn("backlog", serialized)
         self.assertIn("biotech", serialized)
+        # 职责只引用全局专家注册表；agent 清单应能直接看到专家类型与其 competency/profile 版本
+        self.assertEqual(data["expert_registry"]["order"], ["technical", "research", "macro"])
+        self.assertIn("tech.capability_definition",
+                      {c["id"] for c in data["expert_registry"]["profiles"]["technical"]["competencies"]})
+        self.assertEqual(data["specialties"], ["biotech", "api", "cmo", "fill_finish", "clinical"])
 
     def test_runlog_records_domain_and_pack_fingerprint(self):
         runs = (self.base / "runs" / "runs.jsonl").read_text(encoding="utf-8").splitlines()
@@ -300,6 +306,7 @@ class SecondDomainPackRunsWithoutCodeChanges(unittest.TestCase):
         self.assertTrue(recs)
         self.assertTrue(all(r["domain"] == PACK_ID for r in recs))
         self.assertTrue(all(len(r["pack"]) == 16 for r in recs))
+        self.assertTrue(all(len(r["experts"]) == 16 for r in recs))
 
 
 if __name__ == "__main__":

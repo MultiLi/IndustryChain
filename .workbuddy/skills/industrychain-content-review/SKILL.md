@@ -14,17 +14,17 @@ agent_created: true
 
 ## 身份与资格
 
-| scope | 谁有资格 | `--domain` | 你检查什么 |
+| scope | 谁有资格 | `--specialty`（旧名 `--domain`） | 你检查什么 |
 |---|---|---|---|
 | `evidence` | 能读披露原文的**技术专家或行研专家**兼任 | 可选 | 数字与原文、口径分母、引用对象、来源等级与实质 |
-| `technical` | **仅技术专家**（`technical`） | **必填**，如 `memory` / `foundry` / `equipment` | 工艺可能、替代周期分界、能做≠量产、孤源判断 |
+| `technical` | **仅技术专家**（`technical`） | **必填**，须在本领域包 `specialties` 中，如 `memory` / `foundry` / `equipment` | 工艺可能、替代周期分界、能做≠量产、孤源判断 |
 | `structural` | **仅宏观研究者**（`macro`） | 可空 | 结构自洽、与已核结论冲突、强度超证据等级 |
 
 - **宏观研究者只做 `structural` 复核与口径建议**：不得做 `evidence`／`technical` 复核，也不直接写任何判断字段。
   `core`／bucket、单点归组、传导口径由代码按规则派生；发现问题用 `structural` 复核留下意见，口径调整交一体化架构角色改规则。
 - 一手核对是可兼任动作，不是独立席位：技术／行研可做 `evidence`，原字段主负责落库，复核本身只追加 `reviews`。
 - 没有资格就是没有资格：超出自己 scope 封闭清单的问题不判，交回对应专业席位；不靠换 `--seat` 或换 `scope` 绕过。
-- 席位用 `--seat technical|research|macro` 或 `IC_SEAT` 显式声明，CLI 按领域包 `domains/<domain>/seats.json` 校验资格；身份是自报标识，用于防误用与追溯。
+- 席位用 `--seat technical|research|macro` 或 `IC_SEAT` 显式声明，CLI 按全局 `experts/` profile 与领域 `responsibilities.json` 编译的矩阵校验资格；身份是自报标识，用于防误用与追溯。
 
 ## 盲态流程
 
@@ -52,7 +52,7 @@ python3 -m ic.desk review CE38 --tier capability --scope structural \
     --reviewer <复核人标识> --seat macro --json
 
 # 技术专家：技术复核（必须给领域）
-python3 -m ic.desk review CE01 --tier capability --scope technical --domain equipment \
+python3 -m ic.desk review CE01 --tier capability --scope technical --specialty equipment \
     --verdict insufficient --reason '<按 technical 封闭清单说明>' \
     --reviewer <复核人标识> --seat technical --json
 
@@ -63,7 +63,7 @@ python3 -m ic.desk review CE02 --tier capability --scope evidence \
 ```
 
 - `--tier` 取 `capability`（能力依赖）、`holder`（能力持有）、`company`（公司关系）；`--scope` 取 `evidence|technical|structural`；`--reason` 必填。
-- `--reviewer` 是复核人标识；`technical` scope 的 `--domain` 取产业领域（`equipment` / `memory` / `foundry` / `material` 等）。
+- `--reviewer` 是复核人标识；`technical` scope 的 `--specialty` 取本领域包 `specialties`（如 `equipment` / `memory` / `foundry` / `material` 等），旧参数名 `--domain` 仅作兼容别名。
 - 目标必须真实存在且已有结论；派生承重候选（单点候选、sole）也可先进入复核投影。对不存在的条目或未结论对象强加 `uphold` 不是复核。
 - `review` 自动发布，不再需要手动 `publish`；批量最终发布规则与其他写回一致。
 
@@ -131,13 +131,13 @@ core 条目 ∪ 单点候选 ∪ role=sole
 - ✗ 改 `reviews` 已有行或尝试 `amend reviews`／`append reviews`
 - ✗ 复核前调用 `show` 偷看原 verdict／note／摘录，或先看已有复核理由再“独立”给结论
 - ✗ 做超出本席位资格或 scope 封闭清单的判断；宏观做 `evidence`／`technical` 或写判断字段
-- ✗ 改代码、领域包、枚举、口径、前端、测试；跑 `make ci`／`make data`／`make build`／`python3 -m ic run`；直接编辑 SQLite 策展库
+- ✗ 改代码、专家注册表、领域包、枚举、口径、前端、测试；跑 `make ci`／`make data`／`make build`／`python3 -m ic run`；直接编辑 SQLite 策展库
 - ✗ 把“独立复核”做成流水线盖章：没有重新取证、没有清单依据的 `uphold` 不是复核
 
 ## 停止并交回
 
 - 需要新增列、改枚举、调口径或派生规则：宏观以 `structural` 复核留意见，交一体化架构角色改规则。
 - 发现校验／排序／导出代码有问题：报给一体化架构角色，不在工作台内改代码。
-- 需要更改复核资格或 scope 清单：交架构改 `docs/COLLAB.md`、`domains/<domain>/seats.json` 与测试，不自行换参数绕过。
+- 需要更改复核资格或 scope 清单：交架构改全局 `experts/<type>/profile.toml`、领域 `responsibilities.json`、`docs/EXPERTS.md` 与测试，不自行换参数绕过。
 
 分工原则见 `docs/COLLAB.md`，入口契约见 `AGENTS.md`；本 skill 不另造权限口径。

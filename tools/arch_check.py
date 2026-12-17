@@ -363,58 +363,24 @@ def check_publish_chain_safe(violations: list[Violation]) -> None:
 
 
 def check_seat_matrix(violations: list[Violation]) -> None:
-    """席位矩阵必须覆盖全部内容写入口且只在领域包 seats.json 定义。
+    """全局专家注册表 + 领域职责矩阵必须自洽，并覆盖全部内容写入口。
 
-    失效模式：新增一张可写表或一个可写列却忘了登记席位，默认变成「谁都能写」；
-    或某角色在代码里另写一份 scope 名单，与 COLLAB/矩阵漂移。
+    失效模式：职责引用不存在的专家或 competency；不写字段的专家被指派写权限；
+    条件归属漏掉枚举取值（默认放权或不一致）；可写表缺少归属规则。
+    定义在 experts/（全局）与 domains/<domain>/responsibilities.json（领域），由 ic/seats.py 校验。
     """
-    import json
-
     sys.path.insert(0, str(ROOT))
     from ic import config, content, seats, tables
 
-    path = config.DOMAIN_DIR / "seats.json"
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except Exception as e:
-        violations.append(Violation(path, 0, "seat-matrix", f"无法解析领域包 seats.json：{e}"))
-        return
-    seat_keys = set(raw.get("seats", {}))
-    if seat_keys != set(seats.content_seats()):
-        violations.append(Violation(path, 0, "seat-matrix",
-                                    f"seats.json 席位与运行时不一致：{sorted(seat_keys)}"))
-    writable = (set(content.EDITABLE_FIELDS) | set(content.APPENDABLE_TABLES)
-                | set(content.STRUCTURAL_ADDS) | set(content.AMENDABLE_TABLES))
-    missing = sorted(writable - set(raw.get("table_owners", {})))
-    if missing:
-        violations.append(Violation(path, 0, "seat-matrix",
-                                    f"可写表未登记席位归属：{missing}"))
-    for table, owners in raw.get("table_owners", {}).items():
-        if not owners or not set(owners) <= seat_keys:
-            violations.append(Violation(path, 0, "seat-matrix",
-                                        f"table_owners[{table}] 非法：{owners}"))
-    enums = tables.enums()
-    allowed_scopes = set(enums.get("review_scope", []))
-    scopes = raw.get("actions", {}).get("review_scopes", {})
-    if set(scopes) != allowed_scopes:
-        violations.append(Violation(path, 0, "seat-matrix",
-                                    f"review_scopes={sorted(scopes)} 与枚举不一致"))
-    for scope, owners in scopes.items():
-        if not owners or not set(owners) <= seat_keys:
-            violations.append(Violation(path, 0, "seat-matrix",
-                                        f"review scope {scope} 的席位非法：{owners}"))
+    path = config.DOMAIN_DIR / "responsibilities.json"
+    for error in seats.validation_errors():
+        violations.append(Violation(path, 0, "expert-contract", error))
     for table, fields in content.EDITABLE_FIELDS.items():
         declared = {c.name for c in tables.TABLES[table].cols}
         for field in fields:
             if field not in declared:
-                violations.append(Violation(path, 0, "seat-matrix",
+                violations.append(Violation(path, 0, "expert-contract",
                                             f"可写字段不存在：{table}.{field}"))
-    for key in raw.get("field_overrides", {}):
-        table, _, field = key.partition(".")
-        if table not in tables.TABLES or field not in {
-                c.name for c in tables.TABLES[table].cols}:
-                violations.append(Violation(path, 0, "seat-matrix",
-                                            f"field_overrides 指向不存在的列：{key}"))
 
 
 def check_domain_pack(violations: list[Violation]) -> None:
