@@ -13,6 +13,8 @@
     python3 tools/gate.py all          # 全套（make ci）
     python3 tools/gate.py test         # 只跑单测（make test）
     python3 tools/gate.py idempotent   # 只跑幂等性（make idempotent）
+    python3 tools/gate.py backend      # CI 按需：Python/契约/内容闭环
+    python3 tools/gate.py web          # CI 按需：前端类型检查 + 发布构建冒烟
 """
 from __future__ import annotations
 
@@ -99,8 +101,44 @@ def _publish_loop(env: dict[str, str], data_dir: Path) -> None:
     print(f"  ✔ 自动发布成立，--no-publish 不刷新：{before!r} → {after!r}", flush=True)
 
 
+def _python_gate(py: str, env: dict[str, str]) -> None:
+    """静态检查 + 架构约束 + 单测 + 数据校验 + 幂等性。"""
+    _must([*_ruff_cmd(), "check", "ic/", "tools/", "tests/"], env)
+    _must([py, "tools/arch_check.py"], env)
+    _must([py, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-q"], env)
+    _must([py, "-m", "ic", "check"], env)
+    _must([py, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-k", "Idempotency", "-q"], env)
+
+
+def _web_gate(py: str, env: dict[str, str]) -> None:
+    """前端类型检查 + 发布导出 + 构建 + 产物冒烟。"""
+    _must(["npm", "run", "--silent", "typecheck"], env, cwd=ROOT / "web")
+    _must([py, "-m", "ic.desk", "publish", "--json"], env)
+    _must(["npm", "run", "--silent", "build"], env, cwd=ROOT / "web")
+    _must([py, "tools/smoke_dist.py"], env)
+
+
 def _steps(profile: str, env: dict[str, str], data_dir: Path) -> None:
     py = sys.executable
+    if profile == "all":
+        _must([py, "tools/seed_env.py", "test"], env)
+        _python_gate(py, env)
+        _web_gate(py, env)
+        _publish_loop(env, data_dir)
+        print("\n✔ gate 全绿（hermetic test 沙盒，临时数据根将清理）")
+        return
+    if profile == "backend":
+        _must([py, "tools/seed_env.py", "test"], env)
+        _python_gate(py, env)
+        _must([py, "-m", "ic.desk", "publish", "--json"], env)
+        _publish_loop(env, data_dir)
+        print("\n✔ backend gate 全绿（hermetic test 沙盒，临时数据根将清理）")
+        return
+    if profile == "web":
+        _must([py, "tools/seed_env.py", "test"], env)
+        _web_gate(py, env)
+        print("\n✔ web gate 全绿（hermetic test 沙盒，临时数据根将清理）")
+        return
     if profile == "test":
         _must([py, "tools/seed_env.py", "test"], env)
         _must([py, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-q"], env)
@@ -110,30 +148,7 @@ def _steps(profile: str, env: dict[str, str], data_dir: Path) -> None:
         _must([py, "-m", "unittest", "discover", "-s", "tests", "-t", ".",
                "-k", "Idempotency", "-q"], env)
         return
-    if profile != "all":
-        raise SystemExit(f"未知 profile：{profile}")
-
-    _must([py, "tools/seed_env.py", "test"], env)
-    # 1) 静态检查 / 架构约束
-    _must([*_ruff_cmd(), "check", "ic/", "tools/", "tests/"], env)
-    _must([py, "tools/arch_check.py"], env)
-    # 2) 单测（自动沿用临时数据根，不会碰真实 prod/feature 沙盒）
-    _must([py, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-q"], env)
-    # 3) 结构与语义校验
-    _must([py, "-m", "ic", "check"], env)
-    # 4) 幂等性（只跑 Idempotency 类）
-    _must([py, "-m", "unittest", "discover", "-s", "tests", "-t", ".",
-           "-k", "Idempotency", "-q"], env)
-    # 5) 前端类型检查
-    _must(["npm", "run", "--silent", "typecheck"], env, cwd=ROOT / "web")
-    # 6) 只读发布链 + 前端构建 + 产物冒烟
-    _must([py, "-m", "ic.desk", "publish", "--json"], env)
-    _must(["npm", "run", "--silent", "build"], env, cwd=ROOT / "web")
-    _must([py, "tools/smoke_dist.py"], env)
-    # 7) 内容写回→自动发布闭环
-    _publish_loop(env, data_dir)
-    print("\n✔ gate 全绿（hermetic test 沙盒，临时数据根将清理）")
-
+    raise SystemExit(f"未知 profile：{profile}")
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)

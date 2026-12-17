@@ -3,8 +3,9 @@
 每个 git 分支/worktree 对应 `<IC_DATA_ROOT>/test/<sandbox-id>/` 一个独立数据根；
 沙盒只用 `tools/seed_env.py` 的合成样本，与 prod 完全隔离。
 
-端口从 18788 起按分配顺序递增（不复用已释放端口），记录在
-`<IC_DATA_ROOT>/test/.registry.json`，并带文件锁避免并行分配撞号。
+端口从 18788 起按“当前活跃沙盒最小空闲端口”分配：同一时刻活跃沙盒
+端口不重复；reset 保留本沙盒端口；remove 删除后释放端口，可供后续新沙盒复用。
+注册表在 `<IC_DATA_ROOT>/test/.registry.json`，带文件锁避免并行分配撞号。
 
 子命令：
     show      显示当前 feature 沙盒（id、路径、端口、分支）
@@ -56,15 +57,29 @@ def _lock_path() -> Path:
 def _load() -> dict:
     p = _registry_path()
     if not p.exists():
-        return {"next_port": FIRST_PORT, "sandboxes": {}}
+        return {"sandboxes": {}}
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
         raise SystemExit(f"沙盒注册表损坏：{p}：{e}") from e
-    data.setdefault("next_port", FIRST_PORT)
-    data.setdefault("sandboxes", {})
-    data["next_port"] = max(int(data["next_port"]), FIRST_PORT)
+    if not isinstance(data.get("sandboxes"), dict):
+        raise SystemExit(f"沙盒注册表损坏：{p}：缺少 sandboxes 对象")
+    data.pop("next_port", None)  # 兼容旧版单调计数格式：新规则只看当前活跃沙盒占用的端口
     return data
+
+
+def _allocate_port(reg: dict) -> int:
+    """当前活跃沙盒中最小的未占用端口（从 FIRST_PORT 起）。"""
+    used = {
+        e.get("port") for e in reg["sandboxes"].values()
+        if isinstance(e, dict) and isinstance(e.get("port"), int)
+    }
+    port = FIRST_PORT
+    while port in used:
+        port += 1
+    if port > 65535:
+        raise SystemExit("沙盒端口池耗尽（>65535）")
+    return port
 
 
 def _save(data: dict) -> None:
@@ -151,10 +166,7 @@ def cmd_reset(sid: str | None = None) -> int:
         entry = reg["sandboxes"].get(sid, {})
         port = entry.get("port")
         if not isinstance(port, int):
-            port = reg["next_port"]
-            reg["next_port"] = port + 1
-            if port > 65535:
-                raise SystemExit("沙盒端口池耗尽（>65535）")
+            port = _allocate_port(reg)
         info = _entry_info(sid)
         info.update({"port": port, "created_at": entry.get("created_at", _now()),
                      "updated_at": _now()})
@@ -206,7 +218,8 @@ def cmd_remove(sid: str | None = None, quiet: bool = False) -> int:
         shutil.rmtree(base)
     if not quiet:
         port = entry.get("port") if entry else None
-        print(f"✔ 已删除 test 沙盒 [{sid}]：{base}" + (f"（释放端口 {port}，不再复用）" if port else ""))
+        hint = f"（释放端口 {port}，可供后续新沙盒复用）" if port else ""
+        print(f"✔ 已删除 test 沙盒 [{sid}]：{base}{hint}")
     return 0
 
 

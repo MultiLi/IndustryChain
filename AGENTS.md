@@ -249,6 +249,48 @@ python3 -m ic.desk publish --json
 - 席位权限只在 `schema/seats.json` 定义，代码不得另抄一份
 - 改口径或 schema 时同步 `docs/COLLAB.md`、`schema/framework.json` 与测试
 
+## 开发 worktree 与完整闭环
+
+主 worktree 是 `~/WorkBuddy/IndustryChain`，必须保持在 `main` 且干净；它只用于同步已合入代码与执行本地 `make cd`，**不在主 worktree 直接开分支写功能**。
+
+每个 feature / fix 从最新 `origin/main` 开独立开发 worktree：
+
+```bash
+cd ~/WorkBuddy/IndustryChain
+git fetch origin main
+git worktree add -b feat/<name> ~/WorkBuddy/Worktrees/IndustryChain/<name> origin/main
+cd ~/WorkBuddy/Worktrees/IndustryChain/<name>
+
+make sandbox-reset          # 当前分支专属 test 沙盒 test/<slug>，端口取 18788 起最小空闲端口
+make preview ENV=test       # 首次自动构建；Ctrl+C 结束；绝不读写 prod
+make ci                     # 完整 hermetic 门禁（按需局部：make ci-backend / make ci-web）
+```
+
+- 功能改动、提交、推送、开 PR 都在开发 worktree / feature 分支完成；不要污染主 worktree 的 `main`。
+- 活跃 test 沙盒端口互不重复；同沙盒 `reset` 保留端口，`remove`/合入清理释放端口供后续新沙盒复用。
+- harness / WorkBuddy 自动生成的 worktree（如 `workbuddy/*`）同样遵守分支级沙盒与端口隔离。
+- push 后由 GitHub Actions 按改动路径精准执行 `backend` / `web`，所有改动都跑 `hygiene`；聚合检查 `ci` 必须绿，PR 走 squash merge（远端 feature 分支自动删除）。
+
+**PR 合入后的完整收尾（缺一不可：先清开发 worktree，再更新主 worktree 并部署）：**
+
+```bash
+# 1) 清理已合入的开发 worktree 与本地分支（先确认 PR 已 MERGED、worktree 干净）
+cd ~/WorkBuddy/IndustryChain
+git worktree remove ~/WorkBuddy/Worktrees/IndustryChain/<name>
+git branch -D feat/<name>          # squash 合入后只能确认 PR merged 再删，不用 --force 掩盖未提交改动
+git worktree prune
+make sandbox-prune                 # 兜底清理已合入沙盒（post-merge / make cd 也会自动清）
+
+# 2) 更新主 worktree 并部署
+git fetch origin main
+git switch main
+git merge --ff-only origin/main    # post-merge hook 自动清理对应 test 沙盒
+make cd                            # 校验精确 commit 的 GitHub CI 绿 → 备份 → 只读构建冒烟 → 切换 → 重启 → 健康检查
+```
+
+收尾核对：`git status -sb` 干净且 `main...origin/main` 同步；`make sandbox-list` 无已合入沙盒残留；`curl -fsS http://127.0.0.1:8787/api/ping` 返回 `{"mode":"local"}`。
+不要删除主 worktree；不要用 `git worktree remove --force` 掩盖未提交改动。
+
 ## 环境
 
 只有两个环境，均在本地仓外数据根：

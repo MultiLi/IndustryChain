@@ -1,11 +1,14 @@
-# GitHub Actions CI —— 权威门禁。
+# GitHub Actions CI —— 权威按需门禁。
 #
-# 只在 GitHub 临时 runner 的仓外临时数据根跑 `make ci`（hermetic test 沙盒 +
-# 合成种子），不需要任何本地 prod 数据/密钥，也不上传数据 artifact。
-# CD 在本地由 `make cd` 执行：它会校验本 workflow 对精确 commit 的成功结果，
-# 再备份、只读构建冒烟、原子切换 prod 并健康检查。
-#
-# 分支保护（main）：要求 PR、要求 status check `ci` 通过、禁止 force push/删除。
+# 路径分类（tools/ci_changes.py）：
+#   - backend：ic/ tools/ tests/ schema/ capabilities.toml pyproject.toml Makefile
+#              .githooks/ .github/workflows/ → 后端静态/架构/单测/校验/幂等/内容发布闭环
+#   - web：web/ 以及 schema/ Makefile pyproject.toml .github/workflows/ → 前端 typecheck/构建/冒烟
+#   - hygiene：任何 PR/push 都检查改动路径不得包含 data/ 等数据与产物
+#   - workflow_dispatch 全量运行 backend + web
+#   - 仅 docs/README/AGENTS/skills 改动：只跑 hygiene，其余 job skipped
+# 聚合 job `ci` 始终运行，是分支保护与本地 `make cd` 唯一要求的 status check。
+# 只在 GitHub 临时 runner 的仓外临时数据根跑合成种子，不需要本地数据/密钥，不上传数据 artifact。
 
 name: ci
 
@@ -19,12 +22,50 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-jobs:
-  ci:
-    name: ci
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+env:
+  EVENT_NAME: ${{ github.event_name }}
+  PR_BASE: ${{ github.event.pull_request.base.sha }}
+  PR_HEAD: ${{ github.event.pull_request.head.sha }}
+  PUSH_BEFORE: ${{ github.event.before }}
+  HEAD_SHA: ${{ github.sha }}
 
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.detect.outputs.backend }}
+      web: ${{ steps.detect.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect changed areas
+        id: detect
+        run: |
+          python3 tools/ci_changes.py \
+            --event "$EVENT_NAME" --base "$PR_BASE" --head "$PR_HEAD" \
+            --before "$PUSH_BEFORE" --sha "$HEAD_SHA" --github-output >> "$GITHUB_OUTPUT"
+
+  hygiene:
+    name: hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reject data/artifact paths in changed files
+        run: |
+          python3 tools/ci_changes.py \
+            --event "$EVENT_NAME" --base "$PR_BASE" --head "$PR_HEAD" \
+            --before "$PUSH_BEFORE" --sha "$HEAD_SHA" --forbidden-check
+
+  backend:
+    name: backend
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -43,6 +84,23 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
 
+      - name: Run backend hermetic gate
+        run: python3 tools/gate.py backend
+
+  web:
+    name: web
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -53,6 +111,41 @@ jobs:
       - name: Install web deps
         run: npm ci --prefix web
 
-      # 与本地完全相同的门禁；tools/gate.py 自动创建临时数据根并清理。
-      - name: Run hermetic gate
-        run: make ci
+      - name: Run web hermetic gate
+        run: python3 tools/gate.py web
+
+  ci:
+    name: ci
+    if: always()
+    needs: [changes, hygiene, backend, web]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Aggregate gate result
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          HYGIENE: ${{ needs.hygiene.result }}
+          BACKEND: ${{ needs.backend.result }}
+          WEB: ${{ needs.web.result }}
+          BACKEND_SELECTED: ${{ needs.changes.outputs.backend }}
+          WEB_SELECTED: ${{ needs.changes.outputs.web }}
+        run: |
+          set -u
+          echo "changes=$CHANGES hygiene=$HYGIENE backend=$BACKEND (selected=$BACKEND_SELECTED) web=$WEB (selected=$WEB_SELECTED)"
+          fail=0
+          [ "$CHANGES" = success ] || fail=1
+          [ "$HYGIENE" = success ] || fail=1
+          if [ "$BACKEND_SELECTED" = true ]; then
+            [ "$BACKEND" = success ] || fail=1
+          else
+            case "$BACKEND" in success|skipped) ;; *) fail=1;; esac
+          fi
+          if [ "$WEB_SELECTED" = true ]; then
+            [ "$WEB" = success ] || fail=1
+          else
+            case "$WEB" in success|skipped) ;; *) fail=1;; esac
+          fi
+          if [ "$fail" -ne 0 ]; then
+            echo "✘ ci 聚合检查失败"
+            exit 1
+          fi
+          echo "✔ ci 聚合检查通过"

@@ -38,7 +38,7 @@ endif
 
 .DEFAULT_GOAL := help
 
-.PHONY: help ci lint arch test check data idempotent typecheck publish build release dist smoke preview env seed \
+.PHONY: help ci ci-backend ci-web lint arch test check data idempotent typecheck publish build release dist smoke preview env seed \
         sandbox sandbox-reset sandbox-rm sandbox-list sandbox-prune \
         backup backups cd desk desk-goals desk-agent desk-next desk-review desk-status desk-publish clean
 
@@ -58,6 +58,12 @@ help:  ## 列出可用 target
 
 ci:  ## hermetic 全量门禁（临时 test 根，本地与 GitHub CI 共用）
 	@$(PY) tools/gate.py all
+
+ci-backend:  ## CI 按需后端门禁：静态/架构/单测/校验/幂等/内容发布闭环（无需 Node）
+	@$(PY) tools/gate.py backend
+
+ci-web:  ## CI 按需前端门禁：typecheck + 发布导出 + 构建 + 冒烟
+	@$(PY) tools/gate.py web
 
 lint:  ## 静态检查（ruff，不分环境：代码两环境共享）
 	@echo "▶ lint"

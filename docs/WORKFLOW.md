@@ -25,7 +25,7 @@
 │   ├── logs/                            # prod 常驻服务日志
 │   └── deploy/                          # 部署记录与旧产物回滚点（CD 管理）
 ├── test/
-│   ├── .registry.json                   # feature 沙盒端口/分支/时间登记（端口从 18788 起递增）
+│   ├── .registry.json                   # feature 沙盒端口/分支/时间登记（18788 起最小空闲端口）
 │   └── <sandbox-id>/                    # 每个 feature/worktree 一个隔离沙盒，结构与 prod 同构
 │       ├── data/store.sqlite            # 合成小样本（8 节点 / 6 边），绝不复制 prod
 │       └── derived/ marts/ ... web-*    # 沙盒自己的推导与预览产物
@@ -43,8 +43,8 @@
 - 沙盒 id：`IC_TEST_SANDBOX` 显式指定；否则由当前 git 分支推导为小写连字符 slug
   （detached HEAD 用 `detached-<短 commit>`）。显式 id 必须匹配 `[a-z0-9][a-z0-9-]{0,63}`，
   禁止 `/`、`..`、大写与旧共享目录名。
-- 端口：注册表首次分配从 **18788** 开始依次累加（18788、18789…）；`reset` 同一沙盒保留端口，
-  `remove` 释放后**不复用**旧端口，下一个新沙盒继续递增。
+- 端口：注册表从 **18788** 起分配**当前活跃沙盒最小的空闲端口**；同一时刻活跃沙盒端口不重复。
+  `reset` 同一沙盒保留原端口；`remove` / 合入清理释放端口，后续新沙盒可复用最小空闲端口（18788、18789…）。
 - 种子：`tools/seed_env.py test` 只写合成小样本，不提供“复制 prod”通路。
 
 ```bash
@@ -83,22 +83,46 @@ make data ENV=prod ALLOW_PROD_WRITE=1    # 全量 run-all（会重写队列，�
 真正的安全边界是文件系统权限；`IC_ALLOW_PROD_WRITE=1` 防的是误操作。
 `make cd` 永远不设置 `IC_ALLOW_PROD_WRITE=1`，不调用 `run-all`，不写 prod 策展数据。
 
-## 分支与 PR
+## 分支、开发 worktree 与 PR
 
-| 分支 | 用途 | 谁能推 |
+| 位置 / 分支 | 用途 | 规则 |
 |---|---|---|
-| `main` | 已验证的稳定状态，与远端 `origin/main` 对应 | 只能经 PR 合入；本地 pre-push 拦截直推 |
-| `feat/*` `fix/*` | 代码改动，配独立 test 沙盒 | 任何人，CI 在 PR 上验证 |
+| 主 worktree `~/WorkBuddy/IndustryChain`（`main`） | 唯一部署源 | 必须保持 `main` 且干净；只用于快进 `origin/main` 与执行 `make cd`，不直接开发 |
+| 开发 worktree `~/WorkBuddy/Worktrees/IndustryChain/<name>`（`feat/*` `fix/*`） | 功能/修复开发 | 从最新 `origin/main` 创建，配当前分支专属 test 沙盒；PR 合入后清理 |
 
 ```bash
-git switch -c feat/sec-edgar-collector main
-make sandbox-reset                         # 当前 feature 沙盒（合成种子）
-make preview ENV=test                      # 沙盒端口预览
-make ci                                    # 可选：本地先跑 hermetic 门禁
+# 开开发 worktree（主 worktree 不动）
+cd ~/WorkBuddy/IndustryChain
+git fetch origin main
+git worktree add -b feat/sec-edgar-collector ~/WorkBuddy/Worktrees/IndustryChain/sec-edgar-collector origin/main
+cd ~/WorkBuddy/Worktrees/IndustryChain/sec-edgar-collector
+
+make sandbox-reset                         # 当前 feature 沙盒（合成种子，18788 起最小空闲端口）
+make preview ENV=test                      # 沙盒预览（首次自动构建；Ctrl+C 结束）
+make ci                                    # 本地完整 hermetic 门禁（按需局部：make ci-backend / make ci-web）
 git push -u origin feat/sec-edgar-collector
-gh pr create --fill                        # GitHub CI 通过、review 规则满足后合入 main
-make cd                                    # 回到主仓 main 后本地执行正式部署
+gh pr create --fill                        # GitHub 按路径精准 CI 通过后 squash merge；远端分支自动删除
 ```
+
+**合入后的完整闭环（先清理开发 worktree，再更新主 worktree 并部署）：**
+
+```bash
+cd ~/WorkBuddy/IndustryChain
+# 1) 清理已合入的开发 worktree（确认 PR merged、无未提交改动）
+git worktree remove ~/WorkBuddy/Worktrees/IndustryChain/sec-edgar-collector
+git branch -D feat/sec-edgar-collector
+git worktree prune
+make sandbox-prune                         # 兜底；post-merge / make cd 也会自动 prune 已合入沙盒
+
+# 2) 更新主 worktree 并本地 CD
+git fetch origin main
+git switch main
+git merge --ff-only origin/main            # post-merge hook 自动清理对应沙盒
+make cd                                    # 验证精确 commit CI 绿 → 备份 → 只读构建冒烟 → 切换 → 重启 → 健康检查
+```
+
+不要在主 worktree 直接开发；不要用 `git worktree remove --force` 掩盖未提交改动；确认 PR 已合并后才删本地分支。
+GitHub 已配置 `delete_branch_on_merge=true`，PR 合入后自动删除远端 feature 分支。
 
 ## 门禁：hermetic、本地与 GitHub 同构
 
@@ -121,14 +145,25 @@ prod 或 feature 沙盒**。`tests/test_env_isolation.py` 锁死：非法 `IC_EN
 prod 与各 `test/<id>` 根互斥且都在仓外；非法 sandbox id 被拒；prod 策展写入被拒而派生产物可写；
 test 沙盒可写；schema 与 `capabilities.toml` 留在仓内且两环境共享。
 
-### CI：GitHub Actions
+### CI：GitHub Actions（按改动路径精准触发）
 
-`.github/workflows/ci.yml` 只在 GitHub 临时 runner 执行：
-Python 3.13 + 安装 dev 工具（ruff；`pip install -e ".[dev]"` 已配置 setuptools 包发现）+
-Node 22 `npm ci` + 唯一核心步骤 `make ci`。不访问本地数据、不需要密钥、不上传数据 artifact。
+`.github/workflows/ci.yml` 只在 GitHub 临时 runner 的仓外临时数据根跑合成种子，不需要本地数据/密钥，不上传数据 artifact。
+路径分类由 `tools/ci_changes.py` 负责（有单测 `tests/test_ci_changes.py`）：
 
-触发：`pull_request`、`push main`、`workflow_dispatch`。job 名 `ci` 被 `main` 分支保护引用：
-要求 PR、要求 `ci` status check 通过（审批人数 0，个人仓可自行合并）、禁止 force push / 删除 `main`。
+| 改动路径 | 触发 jobs |
+|---|---|
+| `ic/` `tools/` `tests/` `capabilities.toml` `.githooks/` | `hygiene` + `backend`（ruff、arch、单测、check、幂等、内容发布闭环；无需 Node） |
+| `web/` | `hygiene` + `web`（前端 typecheck、只读发布导出、vite build、smoke；无需后端单测） |
+| `Makefile` `pyproject.toml` `schema/` `.github/workflows/` | `hygiene` + `backend` + `web` 全跑 |
+| 仅 `docs/` `README.md` `AGENTS.md` `.workbuddy/skills/` | 仅 `hygiene`（检查无数据/产物路径入仓）；backend/web 自动 skipped |
+| `workflow_dispatch` | 全量 `backend` + `web` |
+
+聚合 job `ci` 始终运行（`if: always()`），校验 `changes`/`hygiene` 成功、被选中的 `backend`/`web` 成功、未选中的允许 skipped，
+因此分支保护与本地 `make cd` 只需/只认唯一 status check `ci`。触发：`pull_request`、`push main`、`workflow_dispatch`。
+
+本地等价命令：`make ci`（全量）、`make ci-backend`、`make ci-web`（均 hermetic 临时数据根）。
+`main` 分支保护：要求 PR、`ci` 通过（strict，审批 0）、linear history、禁止 force push/删除、管理员同样受限；
+仓库开启 `delete_branch_on_merge=true`，PR 合入自动删除远端 feature 分支。
 
 ### 本地 Git hooks
 
@@ -165,7 +200,7 @@ CD 不跑在 GitHub，由本地 `tools/cd.py` 顺序执行，失败即停、fail
 6. **记录与清理**：成功/回滚写入 `prod/deploy/deployments.jsonl`；成功后调用
    `tools/sandbox.py prune` 清理已合入代码对应的 feature 沙盒。
 
-部署产物路径固定：prod 服务 `127.0.0.1:8787`；feature test 预览端口从 `18788` 起递增。
+部署产物路径固定：prod 服务 `127.0.0.1:8787`；feature test 预览端口从 `18788` 起分配最小空闲端口（活跃沙盒不重复，释放后可复用）。
 
 ## 备份
 
@@ -234,5 +269,5 @@ python3 -m tools.backup prune --keep 10
 
 - **prod**：`make preview ENV=prod` 或 launchd `com.industrychain.serve.prod`（由 `make cd` 统一安装/重启），
   固定 `127.0.0.1:8787`，默认只读；写判断须显式 `IC_ALLOW_PROD_WRITE=1` 启动。
-- **test feature 沙盒**：`make preview ENV=test`，端口从 18788 起（每沙盒独立），前台运行，Ctrl+C 结束。
+- **test feature 沙盒**：`make preview ENV=test`，端口从 18788 起分配空闲端口（活跃沙盒不重复，删除后释放可复用），前台运行，Ctrl+C 结束。
   不再有常驻 test launchd 服务。
