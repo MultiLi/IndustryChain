@@ -547,7 +547,7 @@ def agent_manifest() -> dict:
             "env": config.ENV,
             "writable": not (config.ENV == "prod" and not config.prod_write_allowed()),
             "prod_note": "判断写 prod：写前 make backup ENV=prod，写命令以 "
-                         "IC_ENV=prod IC_ALLOW_PROD_WRITE=1 执行。dev 是一次性快照，不回流 prod。",
+                         "IC_ENV=prod IC_ALLOW_PROD_WRITE=1 执行。test 是 feature 隔离沙盒，不回流 prod。",
         },
         "output_contract": {
             "flag": "--json",

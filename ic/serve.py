@@ -16,7 +16,7 @@
 
 **prod 下核验写回会被 store 守卫拒绝**（策展数据只读）。要在 prod 核验，
 必须以 `IC_ALLOW_PROD_WRITE=1` 启动——那是明确的"我要写判断资产"声明。
-判断写 prod 是默认做法；dev 是一次性快照，只用于口径/结构试验。
+判断写 prod 是默认做法；test 是 feature 隔离沙盒，只用于隔离试验。
 """
 from __future__ import annotations
 
@@ -177,7 +177,7 @@ def main() -> int:
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
     store.ensure_layout()
     if not (DIST / "index.html").exists():
-        print(f"未找到 {DIST}/index.html，请先执行：make dist ENV={config.ENV}")
+        print(f"未找到 {DIST}/index.html，请先执行：make release ENV={config.ENV}")
         return 1
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"IndustryChain 本地服务  http://127.0.0.1:{port}")

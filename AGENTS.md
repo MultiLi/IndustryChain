@@ -251,18 +251,23 @@ python3 -m ic.desk publish --json
 
 ## 环境
 
-| 环境 | 用途 | 策展区 |
-|---|---|---|
-| `IC_ENV=prod` | **内容开发的写入目标**：判断资产就在这里 | 需 `IC_ALLOW_PROD_WRITE=1` |
-| `IC_ENV=dev` | 口径/结构试验、批量脚本首次试跑 | 可写（随时可被 `tools/seed_env.py dev` 重置） |
-| `IC_ENV=test` | 门禁 | 可写（独立数据） |
+只有两个环境，均在本地仓外数据根：
 
-**内容写 prod，实验留 dev。** `verify` / `set` / `append` / `add` / `amend` / `decide` / `review`
-写的是行级策展数据，它本身就是判断资产；写进 dev 等于没写：dev 是一次性快照（`seed_env.py` 会先删再复制），
-没有回灌 prod 的通路，写在 dev 的复核意见在 prod 也看不到。
+| 环境 | 用途 | 数据根 | 策展区 |
+|---|---|---|---|
+| `IC_ENV=prod` | **内容开发的写入目标**：判断资产就在这里 | `~/WorkBuddy/IndustryChain-data/prod/` | 需 `IC_ALLOW_PROD_WRITE=1` |
+| `IC_ENV=test` | 每个 feature/worktree 独立隔离沙盒（合成小样本，端口 18788 起） | `~/WorkBuddy/IndustryChain-data/test/<sandbox-id>/` | 测试可写，绝不复制/污染 prod |
+
+`IC_TEST_SANDBOX` 显式指定沙盒 id；未指定时跟随当前 git 分支自动推导。`make sandbox-reset`
+重置当前 feature 沙盒，`make preview ENV=test` 启动其预览，`make sandbox-rm` 删除当前沙盒；
+已合入 `main` 的 feature 沙盒由本地 `make cd` 与 `.githooks/post-merge` 自动清理。
+CI（GitHub）与本地 `make ci` 使用一次性临时数据根，不触碰真实 prod 或 feature 沙盒。
+
+**内容写 prod，沙盒只做隔离试验。** `verify` / `set` / `append` / `add` / `amend` / `decide` / `review`
+写的是行级策展数据，它本身就是判断资产；写进 test 沙盒的结论不会回流 prod，也不构成正式判断。
 
 写 prod 的固定动作：**先 `make backup ENV=prod`，写时加 `IC_ALLOW_PROD_WRITE=1` 与 `--seat <席位>`（或 `IC_SEAT`），写后 `make check ENV=prod`。**
-`make data` / `build` / `dist` 别顺手在 prod 跑——那会重写队列与派生产物，与写判断是两件事。
+`make data` / `release` / `cd` 别顺手在 prod 写判断——`make cd` 是本地正式部署入口，只读引用 prod 策展区，绝不写判断资产。
 `ALLOW_PROD_WRITE=1` 是「我要写判断」的声明，不是给重建开的口子。
 
 ## 硬规矩

@@ -200,6 +200,6 @@ python3 -m ic.desk state hbm --var capacity --json
 
 ## 环境
 
-**判断写 prod，实验留 dev。** 写 prod 固定动作：先 `make backup ENV=prod`，写命令带 `IC_ALLOW_PROD_WRITE=1` 与
-`--seat <席位>`（或 `IC_SEAT`），写后 `make check ENV=prod`。dev 是一次性快照，不会回流 prod，只用于口径/结构试验与批量脚本首次试跑。
-`make data` / `build` / `dist` 别在 prod 顺手跑——写回已自动发布；要重建全链路请交一体化架构角色。
+**判断写 prod，沙盒只做隔离试验。** 写 prod 固定动作：先 `make backup ENV=prod`，写命令带 `IC_ALLOW_PROD_WRITE=1` 与
+`--seat <席位>`（或 `IC_SEAT`），写后 `make check ENV=prod`。test 是每个 feature/worktree 独立的隔离沙盒（合成种子，不复制 prod），写进去的结论不会回流 prod。
+`make data` / `release` / `cd` 别在 prod 顺手跑——写回已自动发布；正式部署只能由本地 `make cd` 执行，要重建全链路请交一体化架构角色。

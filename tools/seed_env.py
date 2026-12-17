@@ -1,16 +1,16 @@
-"""生成 dev / test 环境的种子数据。
+"""生成 test 沙盒的合成种子数据。
 
-    python3 tools/seed_env.py dev     # 复制 prod 全量（70 节点 / 110 边）
-    python3 tools/seed_env.py test    # 固定小样本（8 节点 / 6 边）
+    python3 tools/seed_env.py test
 
-种子落在仓外的 `~/WorkBuddy/IndustryChain-data/<env>/`，与 prod 同构但物理隔离。
-dev 从 prod 复制时**只读** prod——用 shutil.copy2 而非 move，prod 是判断资产。
+种子落在 `<IC_DATA_ROOT>/test/<sandbox-id>/`（默认 `~/WorkBuddy/IndustryChain-data/`），
+sandbox id 由 `IC_TEST_SANDBOX` 指定，未指定时跟随当前 git 分支推导；
+每个 feature 有独立沙盒，彼此不共享，也不读取/复制 prod 数据。
 
 ## 为什么 test 不直接用 prod 数据
 
 test 要的是**快速且可复现**：跑全量门禁只要几秒，失败时能立刻定位。
-prod 的 110 条边全未核验、60 项候选待决策，在上面跑测试既慢又会被
-策展进度干扰——今天过、明天挂，测试就失去了回归价值。
+prod 的数据规模大且随策展进度变化，在上面跑测试既慢又会被进度干扰——
+今天过、明天挂，测试就失去了回归价值。更重要的是，测试实验绝不能触碰判断资产。
 
 ## 为什么 test 样本必须自洽
 
@@ -19,26 +19,16 @@ test 环境的价值在于**能在小数据上验证全链路**。所以样本�
   - 覆盖关键分支：compat 边（不参与传导）、影子边、status_log 覆盖状态
   - 故意保留 core=0 与能力依赖为空——这是真实状态，不该在 test 里被掩盖
 
-样本内容是刻意构造的，**不是产业事实**，因此绝不能流回 prod。
+样本内容是刻意构造的，**不是产业事实**。
 """
 from __future__ import annotations
 
-import os
-import shutil
 import sqlite3
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-
-
-def _data_root() -> Path:
-    """与 ic/config.py 同一套解析规则。工具脚本不 import config，
-    因为 config 会按当前 IC_ENV 建路径，而种子脚本要显式指定目标环境。"""
-    override = os.environ.get("IC_DATA_ROOT", "").strip()
-    if override:
-        return Path(override).expanduser()
-    return Path.home() / "WorkBuddy" / "IndustryChain-data"
+sys.path.insert(0, str(ROOT))
 
 # ---------- test 固定样本 ----------
 
@@ -99,7 +89,6 @@ TEST_ASSUMPTIONS = [
 
 
 def _tables():
-    sys.path.insert(0, str(ROOT))
     from ic import tables
 
     return tables
@@ -160,56 +149,25 @@ def seed_test(base: Path) -> None:
     print(f"  test 种子：{len(TEST_NODES)} 节点 / {len(TEST_EDGES)} 边 / {len(TEST_SHADOW)} 影子边")
 
 
-def seed_dev(base: Path) -> None:
-    """复制 prod 全量策展库。dev 用于在真实规模上试验，不该被小样本掩盖问题。
-
-    只复制策展数据（data/store.sqlite、docs/、raw/）：派生产物由 dev 自己跑出来，
-    复制 prod 的产物会让"dev 的结论"和"prod 的结论"混淆。
-    """
-    prod = _data_root() / "prod"
-    copied = 0
-    src_db = prod / "data" / "store.sqlite"
-    if src_db.is_file():
-        dst = base / "data" / "store.sqlite"
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src_db, dst)
-        copied += 1
-    else:
-        print(f"  !! prod 策展库不存在：{src_db}，dev 种子为空（先迁移旧 CSV）")
-
-    docs = prod / "docs"
-    (base / "docs").mkdir(parents=True, exist_ok=True)
-    if docs.is_dir():
-        for f in sorted(docs.glob("*.md")):
-            shutil.copy2(f, base / "docs" / f.name)
-            copied += 1
-
-    raw_prod = prod / "raw"
-    (base / "raw").mkdir(parents=True, exist_ok=True)
-    if raw_prod.is_dir():
-        for f in sorted(raw_prod.rglob("*")):
-            if f.is_file():
-                dst = base / "raw" / f.relative_to(raw_prod)
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(f, dst)
-
-    if not copied:
-        print(f"  !! prod 策展数据不存在：{prod}，dev 种子为空")
-    print(f"  dev 种子：从 prod 复制 {copied} 个策展文件（含 SQLite 策展库）")
-
-
 def main() -> int:
-    if len(sys.argv) != 2 or sys.argv[1] not in ("dev", "test"):
-        print("用法：python3 tools/seed_env.py {dev|test}")
+    if len(sys.argv) != 2 or sys.argv[1] != "test":
+        print("用法：python3 tools/seed_env.py test（seed 只支持 test 沙盒；prod 永不 seed）")
         return 2
-    env = sys.argv[1]
-    base = _data_root() / env
+    from ic import config
+
+    sid = config.resolve_test_sandbox_id()
+    base = config.TEST_ROOT / sid
+    test_root = config.TEST_ROOT.resolve()
+    if not base.resolve().is_relative_to(test_root) or base.resolve() == test_root:
+        raise SystemExit(f"拒绝 seed 非 test 沙盒路径：{base}")
     if base.exists():
+        import shutil
+
         shutil.rmtree(base)
     base.mkdir(parents=True)
-    print(f"生成 {env} 环境种子 -> {base}")
-    (seed_dev if env == "dev" else seed_test)(base)
-    print(f"\n下一步：IC_ENV={env} python3 -m ic run-all")
+    print(f"生成 test 沙盒种子 [{sid}] -> {base}")
+    seed_test(base)
+    print(f"\n下一步：IC_ENV=test IC_TEST_SANDBOX={sid} python3 -m ic run-all")
     return 0
 
 
