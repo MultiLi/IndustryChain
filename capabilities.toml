@@ -1,0 +1,166 @@
+# 能力清单 —— "这个系统会什么"的唯一真源。
+# 约定：
+#   inputs / outputs 用逻辑产物名 <命名空间>.<名称>
+#     curated.*  人工策展表（data/store.sqlite）
+#     fin.*      财务表（data/store.sqlite）
+#     derived.*  派生库（derived/，可重建，不入 git）
+#     marts.*    分析产物表（marts/marts.sqlite，不入 git）
+#     reports.*  人读报告（reports/，入 git）
+#     work.*     人机协作队列表（data/store.sqlite，入 git 的仓外数据）
+#     raw.*      采集落地（raw/，不可变凭证）
+#   kind: collector 采集 | validator 校验 | builder 构建 | analyzer 分析 | workflow 人机协作
+#   status: active 生效 | planned 规划中（不参与 run-all）| deprecated 废弃
+
+version = 1
+
+[[capability]]
+id = "graph.validate"
+kind = "validator"
+title = "结构与语义校验、证据分桶"
+entry = "ic.capabilities.graph_validate:run"
+inputs = [
+  "curated.nodes", "curated.edges", "curated.shadow_edges", "curated.buffers",
+  "curated.capabilities", "curated.capability_edges", "curated.capability_holders",
+  "curated.status_log", "curated.state_vars",
+  "curated.predictions", "curated.assumptions", "curated.reviews", "fin.quarterly",
+]
+outputs = ["marts.edge_buckets", "reports.validation"]
+idempotent = true
+
+[[capability]]
+id = "derived.build"
+kind = "builder"
+title = "curated SQLite -> 派生库 SQLite"
+entry = "ic.capabilities.build_derived:run"
+inputs = [
+  "curated.nodes", "curated.edges", "curated.shadow_edges", "curated.buffers",
+  "curated.capabilities", "curated.capability_edges", "curated.capability_holders",
+  "curated.status_log", "curated.state_vars",
+  "curated.predictions", "curated.assumptions", "curated.reviews", "fin.quarterly",
+]
+outputs = ["derived.graph"]
+idempotent = true
+
+[[capability]]
+id = "graph.verify_queue"
+kind = "workflow"
+title = "生成核验任务队列（按稳定性分配预算，保留人工字段）"
+entry = "ic.capabilities.verify_queue:run"
+inputs = ["curated.edges", "curated.capability_edges", "curated.capability_holders",
+          "curated.capabilities"]
+outputs = ["work.verify_queue"]
+depends_on = ["graph.validate"]
+idempotent = true
+
+[[capability]]
+id = "capability.seed_candidates"
+kind = "workflow"
+title = "从公司关系边的 item 抽取候选能力（只提议，不落库）"
+entry = "ic.capabilities.capability_seed:run"
+inputs = ["curated.nodes", "curated.edges"]
+outputs = ["work.capability_candidates"]
+depends_on = ["graph.validate"]
+idempotent = true
+
+[[capability]]
+id = "predict.ledger"
+kind = "analyzer"
+title = "预测台账与承重假设检查（让结构可被证伪）"
+entry = "ic.capabilities.predict_ledger:run"
+inputs = ["curated.predictions", "curated.assumptions"]
+outputs = ["reports.predictions"]
+depends_on = ["graph.validate"]
+idempotent = true
+
+[[capability]]
+id = "graph.topology"
+kind = "analyzer"
+title = "割边、单点候选、传导、枢纽"
+entry = "ic.capabilities.topology:run"
+inputs = ["derived.graph"]
+outputs = ["marts.bridges", "marts.single_point", "reports.topology"]
+depends_on = ["derived.build", "graph.validate"]
+idempotent = true
+
+[[capability]]
+id = "web.export"
+kind = "builder"
+title = "导出前端静态数据（派生库 -> web/public/data）"
+entry = "ic.capabilities.web_export:run"
+inputs = ["derived.graph", "work.verify_queue"]
+outputs = ["raw.web_data"]
+depends_on = ["derived.build", "graph.verify_queue"]
+idempotent = true
+
+[[capability]]
+id = "framework.export"
+kind = "builder"
+title = "导出框架元信息与候选能力（前端展示口径来自真源）"
+entry = "ic.capabilities.framework_export:run"
+inputs = ["curated.nodes", "curated.edges", "curated.shadow_edges", "curated.buffers",
+          "curated.capabilities", "curated.capability_edges", "curated.capability_holders",
+          "curated.status_log", "curated.state_vars", "curated.predictions",
+          "curated.assumptions", "work.capability_candidates"]
+outputs = ["raw.framework_data"]
+depends_on = ["graph.validate", "capability.seed_candidates"]
+idempotent = true
+
+[[capability]]
+id = "evidence.export"
+kind = "builder"
+title = "导出原始凭证与证据链（raw/ + evidence_links -> web-public/data/evidence.json）"
+entry = "ic.capabilities.evidence_export:run"
+inputs = ["raw.vault", "curated.evidence_links"]
+outputs = ["raw.evidence_data"]
+idempotent = true
+
+[[capability]]
+id = "docs.export"
+kind = "builder"
+title = "导出人读文档库（docs/*.md -> web-public/data/docs.json）"
+entry = "ic.capabilities.docs_export:run"
+inputs = ["docs.library"]
+outputs = ["raw.docs_data"]
+idempotent = true
+
+# ---------- 规划中：接入数据源后启用 ----------
+
+[[capability]]
+id = "collect.sec_edgar"
+kind = "collector"
+title = "SEC EDGAR XBRL 季度财务抓取"
+entry = "ic.capabilities.collect_sec_edgar:run"
+inputs = ["curated.nodes"]
+outputs = ["raw.sec_edgar", "fin.quarterly"]
+schedule = "quarterly"
+status = "planned"
+
+[[capability]]
+id = "collect.twse_monthly"
+kind = "collector"
+title = "台湾公开资讯观测站月营收抓取"
+entry = "ic.capabilities.collect_twse_monthly:run"
+inputs = ["curated.nodes"]
+outputs = ["raw.twse_monthly", "fin.quarterly"]
+schedule = "monthly"
+status = "planned"
+
+[[capability]]
+id = "fin.pmf_scorecard"
+kind = "analyzer"
+title = "PMF 代理指标评分卡"
+entry = "ic.capabilities.pmf_scorecard:run"
+inputs = ["fin.quarterly"]
+outputs = ["marts.pmf_scorecard", "reports.pmf"]
+depends_on = ["collect.sec_edgar"]
+status = "planned"
+
+[[capability]]
+id = "graph.cross_check"
+kind = "analyzer"
+title = "同链条交叉验证（同一笔钱的多次记账）"
+entry = "ic.capabilities.cross_check:run"
+inputs = ["derived.graph", "fin.quarterly"]
+outputs = ["marts.cross_check", "reports.cross_check"]
+depends_on = ["derived.build", "fin.pmf_scorecard"]
+status = "planned"

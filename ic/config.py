@@ -1,0 +1,191 @@
+"""路径与常量。唯一真源，其他模块不得自行拼路径。
+
+## 数据在代码仓之外
+
+数据与产物全部落在 `~/WorkBuddy/IndustryChain-data/<env>/`（`IC_DATA_ROOT` 可覆盖），
+代码仓只留代码与契约。这样做的理由不是"整洁"，而是**污染不可逆**：
+策展数据是判断资产，一次误跑 `run-all` 就可能把实验结果写进 prod。
+把数据放在仓外，仓里的任何操作（切分支、rebase、worktree 切换、`git clean`）
+都不可能碰到它。
+
+**所有读写必须经 `ic/store.py`。** 直接对数据路径调 `open`/`write_text`
+会绕过 prod 只读守卫，`tools/arch_check.py` 会拦住这种写法。
+
+## 环境
+
+通过环境变量 `IC_ENV` 切换，取值 `prod`（默认）| `dev` | `test`：
+
+    IC_ENV=dev  python3 -m ic run-all
+    IC_ENV=test python3 -m ic check
+
+**分环境的是数据与产物，不分环境的是代码与契约。**
+
+| 类别 | 路径 | 随环境 | 理由 |
+|---|---|---|---|
+| 策展数据 | `data/store.sqlite` `docs/` | 是 | 判断资产，dev/test 的实验改动不得污染 prod |
+| 派生产物 | `derived/` `marts/` `reports/` `runs/` | 是 | 可重建，但混用会让人分不清结论出自哪份数据 |
+| 前端产物 | `web-public/` `web-dist/` | 是 | 构建期固化，必须与数据同源 |
+| 采集落地 | `raw/` | 是 | 原始凭证，环境间不共享 |
+| 代码 | `ic/` `tools/` `tests/` | **否** | 同一份代码跑所有环境，否则测试失去意义 |
+| 契约 | `schema/` `capabilities.toml` | **否** | 若分环境，framework 校验就抓不到漂移 |
+
+## prod 只读
+
+prod 的**策展数据**（`data/store.sqlite`、`docs/`；队列与财务表也在 `data/store.sqlite`）
+默认只读——开发过程中读多少都行，
+写入需要显式 `IC_ALLOW_PROD_WRITE=1`。派生产物（`derived/` `marts/` `reports/`
+`runs/` `web-*`）是缓存，允许重建，否则 prod 连 `run-all` 都跑不了。
+
+守卫在 `assert_writable()`，由 `store` 的每个文件写入口与 `store.open_db(..., write=True)` 调用。
+**环境是数据边界，不是安全边界**：守卫防的是误操作，不是恶意绕过（`IC_ALLOW_PROD_WRITE=1`
+或直接改这个文件都能突破）。真正的安全边界是文件系统权限。
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+ENVS = ("prod", "dev", "test")
+_env = os.environ.get("IC_ENV", "prod").strip() or "prod"
+if _env not in ENVS:
+    raise SystemExit(f"IC_ENV 必须是 {ENVS} 之一，实际 {_env!r}")
+ENV = _env
+
+# ---------- 数据根：仓外 ----------
+# 默认 ~/WorkBuddy/IndustryChain-data/<env>/。IC_DATA_ROOT 用于把数据放到别处
+# （例如外接磁盘），此时仍按 <root>/<env>/ 组织。
+_default_root = Path.home() / "WorkBuddy" / "IndustryChain-data"
+_data_root = Path(os.environ.get("IC_DATA_ROOT", "").strip() or _default_root).expanduser()
+BASE = _data_root / ENV
+
+# ---------- 随环境：数据与产物 ----------
+RAW = BASE / "raw"
+CURATED = BASE / "data"
+FIN = BASE / "fin"
+# 人读文档：半导体技术与行业说明，写的是原文而非派生结论。
+# 与 data/ fin/ work/ 同属策展区——它不可重建，覆盖即丢失。
+DOCS = BASE / "docs"
+DERIVED = BASE / "derived"
+MARTS = BASE / "marts"
+REPORTS = BASE / "reports"
+RUNS = BASE / "runs"
+WORK = BASE / "work"
+WEB_PUBLIC = BASE / "web-public"
+WEB_DIST = BASE / "web-dist"
+
+# 结构化信息唯一真源：curated 知识表（原 data/*.csv、fin/quarterly.csv）
+# 与工作台队列表（原 work/*.csv）都在这个 SQLite 库里。
+STORE_DB = CURATED / "store.sqlite"
+# 派生分析表（分桶 / 割边 / 单点）也落 SQLite，不再产出 CSV。
+MARTS_DB = MARTS / "marts.sqlite"
+# 派生图缓存：由 STORE_DB 重建，可随时删除。
+DB = DERIVED / "graph.sqlite"
+RUNLOG = RUNS / "runs.jsonl"
+
+# 备份根：**跨环境共享**，不在 <env>/ 下。prod 的判断资产要能被单独留存，
+# 且 dev/test 的实验备份不该混进 prod 的恢复序列。
+BACKUP_ROOT = _data_root / "backup"
+# 备份覆盖判断资产与原始凭证。派生产物可重建，备份它们只是浪费空间。
+# raw/ 不是判断资产，但它是核验的锚点（原件不可再生），必须与判断一起留存。
+BACKUP_TARGETS = ("data", "fin", "work", "docs", "raw")
+
+# 前端数据子目录名。web.export 写 WEB_PUBLIC/<DATA_DIR>/，vite 构建时把 publicDir
+# 原样拷进 WEB_DIST/<DATA_DIR>/；ic.serve 按同名对位 overlay，让核验写回即时可见。
+# 放这里而非各能力各写一份：两处拼错一个字符，前端就会静默读到旧快照。
+DATA_DIR = "data"
+
+# 策展区：判断资产，prod 下默认只读。派生产物不在此列。
+CURATED_ROOTS = (CURATED, FIN, WORK, DOCS)
+
+# 内容侧「发布」允许重跑的能力。发布 = 让刚写下的判断在页面上可见，
+# 因此只能重建**派生产物**，绝不碰判断资产。
+#
+# 为什么必须显式白名单，而不是"按依赖自动推导"：
+#   推导会把 graph.verify_queue / capability.seed_candidates 拉进来——它们写
+#   work/（策展区）。这两个能力确实会保留人工字段，但"保留"依赖各自实现里的
+#   HUMAN_FIELDS 逻辑，不是契约。发布是内容席位高频动作，不能建立在
+#   "但愿它没覆盖我的判断"上。白名单里只放 outputs 全在派生区的能力，
+#   这条性质由 tools/arch_check.py 机械校验。
+#
+# 为什么不含 collect.* / fin.* / predict.*：它们读外部数据或写 fin/，
+# 属于"重建数据"而非"发布判断"，跑一次可能几分钟且会动判断资产。
+PUBLISH_CHAIN = (
+    "derived.build",
+    "web.export",
+    "evidence.export",
+    "framework.export",
+    "docs.export",
+)
+
+# 上述能力不得写入的产物命名空间（arch_check 校验 PUBLISH_CHAIN 用）。
+#
+# 命名空间名与目录名**不一一对应**：策展区的 `data/` 目录在 registry 里叫
+# `curated`。因此这里必须同时列两种写法，只写目录名会漏掉 `curated.*`，
+# 只写命名空间名会漏掉 `docs.library`——守卫的盲区比没有守卫更危险。
+PUBLISH_FORBIDDEN_OUTPUT_NS = ("curated", "data", "fin", "work", "docs")
+
+# ---------- 不随环境：代码与契约 ----------
+SCHEMA = ROOT / "schema"
+WEB = ROOT / "web"
+CAPABILITIES = ROOT / "capabilities.toml"
+
+# 证据分桶口径：core_evidence 且已核验才算 core
+CORE_EVIDENCE = ("A", "B", "C")
+SHADOW_EVIDENCE = ("D", "E")
+
+# 非供给依赖的边类型：都不是"谁给谁供货"。
+#   compat  模型/软件已适配某芯片——能用，不等于采购
+#   capital 股权/补贴——投钱，不等于供货；股权可转让，形不成断供
+# 混入拓扑会算出"某国产 GPU 断供 -> 模型公司失联""股东断供 -> 被投公司失联"，
+# 而这两种关系里根本不发生物料流动。故一并排除出割边、传导、中心性与单点判定。
+NON_FLOW_TYPES = ("compat", "capital")
+
+
+def prod_write_allowed() -> bool:
+    """prod 策展区写入是否已被显式放行。"""
+    return os.environ.get("IC_ALLOW_PROD_WRITE", "").strip() in ("1", "true", "yes")
+
+
+def assert_writable(path: Path) -> None:
+    """写数据前的守卫：prod 策展区默认只读。
+
+    失效模式：开发时在 prod 跑 `run-all` 或 `serve` 核验写回，实验结论
+    直接覆盖判断资产。git 能回滚代码，但仓外数据没有版本历史——覆盖即丢失。
+
+    只锁策展区，不锁派生产物：prod 要能重建缓存才能出报告。
+    """
+    if ENV != "prod" or prod_write_allowed():
+        return
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return
+    for root in CURATED_ROOTS:
+        try:
+            resolved.relative_to(root.resolve())
+        except ValueError:
+            continue
+        raise SystemExit(
+            f"prod 策展数据只读，拒绝写入：{path}\n"
+            f"  原因：prod 的 data/ fin/ work/ docs/ 是判断资产，仓外数据没有版本历史，覆盖即丢失。\n"
+            f"  写判断请用 IC_ENV=prod IC_ALLOW_PROD_WRITE=1（先 make backup ENV=prod）；\n"
+            f"  dev 是一次性快照，只用于口径/结构试验，写进去的结论不会回流。"
+        )
+
+
+def ensure_layout() -> None:
+    """建出数据目录骨架。幂等，由 runner 与 store 启动时调用。
+
+    不在 import 时执行：只读操作（读报告、跑 check）不该有副作用，
+    也不该在无权限的机器上创建目录。
+    """
+    for d in (RAW, CURATED, FIN, DOCS, DERIVED, MARTS, REPORTS, RUNS, WORK, WEB_PUBLIC, WEB_DIST):
+        d.mkdir(parents=True, exist_ok=True)
+
+
+def describe() -> str:
+    """环境自述，供 CLI 与日志使用。"""
+    mode = "只读" if (ENV == "prod" and not prod_write_allowed()) else "可写"
+    return f"{ENV}（数据根 {BASE}，策展区{mode}）"

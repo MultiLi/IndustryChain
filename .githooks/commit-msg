@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# commit-msg：提交信息必须写清「为什么」，并标注改动类别。
+#
+# 格式：<type>: <为什么>
+#   feat   新能力 / 新功能
+#   fix    修正错误
+#   data   人工策展数据变更（判断资产）
+#   refactor 重构，行为不变
+#   test   测试
+#   chore  工具链、配置
+#   docs   文档
+#
+# 为什么强制 type：data 与代码的 review 流程不同，
+# 靠 type 才能在 log 里一眼分出"哪些 commit 动了判断资产"。
+#
+# 绕过：git commit --no-verify
+
+set -uo pipefail
+
+msg_file="$1"
+msg="$(head -1 "$msg_file")"
+
+# 允许 merge / revert / fixup 等 git 自动生成的信息
+case "$msg" in
+    Merge*|Revert*|fixup!*|squash!*) exit 0 ;;
+esac
+
+TYPES='feat|fix|data|refactor|test|chore|docs'
+
+if ! printf '%s' "$msg" | grep -qE "^($TYPES)(\(.+\))?: .+"; then
+    echo "✘ 提交信息格式不符：$msg"
+    echo ""
+    echo "  要求：<type>: <为什么改>"
+    echo "  type：feat | fix | data | refactor | test | chore | docs"
+    echo ""
+    echo "  例："
+    echo "    data: 补齐 ASML 上游的蔡司 SMT 份额依据"
+    echo "    feat: 新增 SEC EDGAR 季度财务采集能力"
+    echo "    fix: 修正割边判定在同对多边时漏判"
+    exit 1
+fi
+
+# 描述不得过短：commit message 要写 why，一行说不清也得有实质内容。
+body="$(printf '%s' "$msg" | sed -E "s/^($TYPES)(\(.+\))?: //")"
+if [ "${#body}" -lt 8 ]; then
+    echo "✘ 提交描述过短（\"$body\"）——请写清为什么改，而不是改了什么。"
+    echo "  改了什么看 diff 就有，为什么改只有你知道。"
+    exit 1
+fi
+
+exit 0

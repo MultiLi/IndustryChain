@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# pre-push：master 只接受合并，推送前跑全量门禁。
+#
+# 规则：
+#   1. 禁止直接推 master——master 只能通过合并特性分支更新。
+#      理由：master 上的每个 commit 都应该是"门禁全绿 + 已 review"的，
+#      直接推会绕过这两件事，而 CI 只在推之后才发现问题。
+#   2. 推送前跑 make ci。本地拦比远端 CI 拦便宜得多。
+#
+# 绕过：git push --no-verify（仅在紧急且确认无误时使用）
+
+set -uo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+remote="$1"
+url="$2"
+
+fail=0
+
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+    [ -z "${remote_ref:-}" ] && continue
+    if [ "$remote_ref" = "refs/heads/master" ] || [ "$remote_ref" = "refs/heads/main" ]; then
+        echo "✘ 禁止直接推送到 ${remote_ref#refs/heads/}。"
+        echo ""
+        echo "  master 只能通过合并更新："
+        echo "    git switch -c feat/xxx     # 在特性分支上工作"
+        echo "    git push -u $remote feat/xxx"
+        echo "    # review 通过后合并到 master"
+        echo ""
+        echo "  理由：master 的每个 commit 都应是门禁全绿且已 review 的。"
+        fail=1
+    fi
+done
+
+if [ "$fail" -ne 0 ]; then
+    exit 1
+fi
+
+echo "▶ 推送前全量门禁"
+if ! make ci; then
+    echo ""
+    echo "✘ 门禁未通过，已阻止推送。"
+    exit 1
+fi
+
+echo "✔ pre-push 通过"
+exit 0

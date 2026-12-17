@@ -1,0 +1,139 @@
+# GitHub Actions 流水线 —— 已写好但【尚未启用】。
+#
+# 当前仓库没有远端，权威门禁是本地 `make ci` 与 .githooks/。
+# 本文件是"建了远端之后一行命令启用"的预留：把仓库推到 GitHub 后，
+# Actions 会自动发现本文件并运行，无需额外配置。
+#
+# 刻意保持与本地同构：CI 只调用 make，不复写任何检查逻辑。
+# 两套实现必然漂移，漂移后"本地绿、远端红"会变成常态。
+#
+# 启用前需在 GitHub 上设置分支保护（Settings > Branches）：
+#   - 要求 PR 合并前 status check 通过（job 名：ci）
+#   - 禁止直接推 master（.githooks/pre-push 已在本地拦，GitHub 侧再拦一道）
+#   - 要求至少 1 人 review
+
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          # 运行时零第三方依赖，因此不需要 pip install。
+          # 唯一的 dev 依赖是 ruff，由 pyproject.toml 声明。
+          cache: pip
+
+      - name: Install dev tools
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Cache npm
+        uses: actions/cache@v4
+        with:
+          path: web/node_modules
+          key: npm-${{ hashFiles('web/package-lock.json') }}
+
+      - name: Install web deps
+        run: npm ci --prefix web
+
+      # 与本地完全相同的门禁，不复写逻辑。
+      - name: Run full gate
+        run: make ci
+
+      # 内容侧闭环验证：写回必须真的让页面数字变化，且必须是自动的。
+      #
+      # 为什么单独一步：`make ci` 校验的是代码与契约，测不到"内容席位写完判断
+      # 能不能看到产出"。这条通路一旦断了（白名单被改、导出漏了某个 JSON、
+      # 自动发布被误接成不发布），门禁全绿而内容工作无法闭环——人写完判断，
+      # 页面一个字都不变。这是本项目唯一一处"写完看不到"的失效模式。
+      - name: Seed test env
+        run: make seed ENV=test
+
+      - name: Verify content publish loop
+        run: |
+          set -euo pipefail
+          # 验证的是「内容席位写完判断，能不能看到产出」。
+          #
+          # 为什么不走 verify 命令：核验队列（store.sqlite#verify_queue）属策展区，
+          # 发布刻意不重建它，队列状态依赖 make data。这里改用 set ——
+          # 它直接写策展数据库表，同样依赖发布才能在产物里看到，
+          # 语义等价且不依赖队列状态。
+          #
+          # 0. 刚种完的 test 环境只有策展 SQLite 库，先重跑全链建立派生产物与队列基线。
+          make data ENV=test
+          # 按 id 取，不按数组位置：nodes.json 的行序来自 SQLite，不保证稳定，
+          # 按位置读会在某次 schema 变动后静默比错对象。
+          read_note() {
+            python3 -c "
+          import json
+          from ic import config
+          rows = json.loads((config.WEB_PUBLIC / config.DATA_DIR / 'nodes.json').read_text())
+          print(next(r['note'] for r in rows if r['id'] == 'asml'))
+          "
+          }
+          # 1. 记录写回前：产物里 asml 的 note 是空串
+          before=$(read_note)
+          echo "写回前 asml.note = '$before'"
+          # 2. 写一条判断。**不加 --no-publish**：默认行为就是自动发布，
+          #    CI 要锁的正是这个默认行为。
+          out=$(IC_ALLOW_PROD_WRITE=1 python3 -m ic.desk set nodes asml \
+            note='CI 闭环验证（test 环境）' --seat research --json)
+          echo "$out"
+          # 3. 返回里必须自报已发布——不靠人再去跑一步
+          published=$(printf '%s' "$out" | python3 -c \
+            "import json,sys; print(json.load(sys.stdin)['data']['published'])")
+          if [ "$published" != "True" ]; then
+            echo "✘ 写回未自动发布（published=$published）：内容席位写完看不到产出"
+            exit 1
+          fi
+          # 4. 产物必须已经更新——自动发布必须真的重建，而不是只打印「已发布」
+          after=$(read_note)
+          echo "写回后 asml.note = '$after'"
+          if [ "$after" = "$before" ]; then
+            echo "✘ 写回后产物未变化：自动发布是假成功"
+            exit 1
+          fi
+          # 5. --no-publish 必须真的不发布（批量脚本依赖它）
+          IC_ALLOW_PROD_WRITE=1 python3 -m ic.desk amend nodes asml \
+            note='CI no-publish 验证' --reason '验证 --no-publish 不刷新产物' \
+            --by ci --seat research --no-publish --json >/dev/null
+          held=$(read_note)
+          if [ "$held" != "$after" ]; then
+            echo "✘ --no-publish 仍改了产物（'$after' → '$held'）：批量脚本会被迫逐条发布"
+            exit 1
+          fi
+          echo "✔ 内容侧闭环成立：写回即发布 '$before' → '$after'；--no-publish 确实不发布"
+
+      # CD：出包并做产物冒烟检查。产物作为 artifact 上传，
+      # 便于在 PR 里直接下载预览——不发布到任何外部地址。
+      - name: Build and smoke-check dist
+        run: make dist
+
+      - name: Upload dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 7

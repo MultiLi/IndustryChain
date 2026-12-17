@@ -1,0 +1,460 @@
+export interface Node {
+  id: string
+  name: string
+  name_zh: string
+  layer: string
+  segments: string
+  region: string
+  listed: string
+  ticker: string
+  role: string
+  last_verified: string
+  note: string
+}
+
+export interface Edge {
+  id: string
+  src: string
+  dst: string
+  type: string
+  item: string
+  subst_level: number
+  alt_suppliers: string
+  evidence: string
+  strength: string
+  strength_basis: string
+  status: string
+  source_expect: string
+  last_verified: string
+  verify_by: string
+  verifiability: string
+  note: string
+  bucket: 'core' | 'provisional'
+}
+
+export interface ShadowEdge {
+  id: string
+  src: string
+  dst: string
+  type: string
+  item: string
+  evidence: string
+  claim_source: string
+  claim_date: string
+  status: string
+  promoted_to: string
+  note: string
+}
+
+export interface QueueRow {
+  tier: string
+  ref_id: string
+  reason: string
+  priority: string
+  src: string
+  dst: string
+  item: string
+  subst_level: string
+  evidence: string
+  verifiability: string
+  source_expect: string
+  verify_by: string
+  evidence_excerpt: string
+  reviewer: string
+  decision: string
+  decided_at: string
+}
+
+export interface Meta {
+  built_at: string
+  db_fingerprint: string
+  counts: {
+    nodes: number
+    edges: number
+    /** 公司关系已核验数。能力依赖单独统计，两层节点语义不同不可混算 */
+    core: number
+    provisional: number
+    capability_core: number
+    capability_provisional: number
+    shadow: number
+    pending_verify: number
+    pending_verify_capability: number
+    single_point_candidates: number
+    capabilities: number
+    capability_edges: number
+    holders: number
+    predictions: number
+    assumptions: number
+    state_vars: number
+    reviews: number
+    review_debt: number
+  }
+}
+
+export interface Capability {
+  id: string
+  name: string
+  name_zh: string
+  kind: string
+  layer: string
+  spec: string
+  source_expect: string
+  last_verified: string
+  verify_by: string
+  note: string
+}
+
+export interface ColSchema {
+  name: string
+  kind: string
+  required: boolean
+  enum: string
+  ref: string
+  multi: boolean
+  filled: number
+}
+
+export interface TableInfo {
+  name: string
+  path: string
+  key: string
+  rows: number
+  tier: string
+  /** 有 last_verified 列的表才有核验进度；其余为 null（不是 0） */
+  verified: number | null
+  cols: ColSchema[]
+}
+
+export interface Tier {
+  id: string
+  name: string
+  node_semantics: string
+  edge_semantics: string
+  stability: string
+  verify_cost: string
+  strategy: string
+  queue_weight: number
+  rows: number
+  verified: number
+  checkable: number
+  tables: TableInfo[]
+}
+
+export interface PipelineStep {
+  step: number
+  from: string
+  to: string
+  what: string
+}
+
+export interface PriorityTerm {
+  term: string
+  why: string
+}
+
+export interface Priority {
+  formula: string
+  terms: PriorityTerm[]
+  verifiability_weight: Record<string, number>
+  reach_cap: number
+}
+
+export interface CapabilityDecl {
+  id: string
+  kind: string
+  title: string
+  status: string
+  schedule: string
+  inputs: string[]
+  outputs: string[]
+  depends_on: string[]
+  idempotent: boolean
+}
+
+export interface Framework {
+  version: number
+  principle: string
+  tiers: Tier[]
+  pipeline: PipelineStep[]
+  rules: string[]
+  priority: Priority
+  buckets: { core_evidence: string[]; shadow_evidence: string[]; non_flow_types: string[] }
+  /** 空列的口径说明：key 是表名或「表.列」，由 schema/framework.json 维护 */
+  field_notes: Record<string, string>
+  subst_meaning: Record<string, string>
+  enum_labels: Record<string, Record<string, string>>
+  capabilities: CapabilityDecl[]
+  total_rows: number
+}
+
+export interface Candidate {
+  cand_id: string
+  proposed_cap_id: string
+  item: string
+  kind_hint: string
+  layer_hint: string
+  max_subst: string
+  n_edges: string
+  suppliers: string
+  consumers: string
+  edge_ids: string
+  evidence: string
+  decision: string
+  capability_id: string
+  merge_into: string
+  spec: string
+  note: string
+}
+
+export interface CapabilityEdge {
+  id: string
+  src: string
+  dst: string
+  relation: string
+  item: string
+  subst_level: number
+  alt_capabilities: string
+  evidence: string
+  lead_time_months: number
+  verifiability: string
+  source_expect: string
+  last_verified: string
+  verify_by: string
+  note: string
+  bucket: 'core' | 'provisional'
+}
+
+export interface Holder {
+  id: string
+  capability_id: string
+  node_id: string
+  role: string
+  share: string
+  share_basis: string
+  evidence: string
+  verifiability: string
+  source_expect: string
+  last_verified: string
+  verify_by: string
+  note: string
+}
+
+/** 状态观测：产能、良率、交期、价格、capex 等可计算指标，必须带口径 basis。 */
+export interface StateVar {
+  id: string
+  date: string
+  target_type: string
+  target_id: string
+  var: string
+  value: string
+  unit: string
+  basis: string
+  evidence: string
+  source_url: string
+  note: string
+}
+
+/** 可证伪预测：结论必须带证伪条件、时间窗口与依据引用。 */
+export interface Prediction {
+  id: string
+  created: string
+  tier_basis: string
+  basis_refs: string
+  trigger: string
+  claim: string
+  mechanism: string
+  horizon_date: string
+  falsifier: string
+  confidence: string
+  status: string
+  resolved_at: string
+  outcome: string
+  postmortem: string
+}
+
+/** 承重假设：写明靠什么撑住、什么情况下会被推翻、盯哪些信号。 */
+export interface Assumption {
+  id: string
+  statement: string
+  tier: string
+  depends_on_refs: string
+  breaks_if: string
+  watch_signals: string
+  status: string
+  last_reviewed: string
+  note: string
+}
+
+export type ReviewScope = 'evidence' | 'technical' | 'structural'
+export type ReviewVerdict = 'uphold' | 'challenge' | 'insufficient'
+
+export interface Review {
+  id: string
+  reviewed_at: string
+  tier: string
+  ref_id: string
+  scope: ReviewScope
+  verdict: ReviewVerdict
+  reviewer: string
+  reviewer_domain: string
+  reason: string
+  note: string
+}
+
+/** 一条已落地的原始凭证（raw/<id>/）的元信息 + 归一化文本快照。 */
+export interface RawCapture {
+  id: string
+  captured_at: string
+  captured_by: string
+  source_kind: string
+  source: string
+  final_url: string
+  media_type: string
+  charset: string
+  size: number
+  sha256: string
+  original_file: string
+  text_extractable: boolean
+  /** 有界预览（前 4000 字符）；全文在本地模式经 /api/raw/<id>/text 按需读取 */
+  text_preview: string
+  text_length: number
+  text_truncated: boolean
+  integrity: string
+  error: string
+}
+
+/** raw → 判断的证据链（data/store.sqlite 的 evidence_links 表，append-only）。 */
+export interface EvidenceLink {
+  verified_at: string
+  raw_id: string
+  tier: string
+  ref_id: string
+  reviewer: string
+  seat: string
+  excerpt: string
+}
+
+export interface EvidenceData {
+  raws: RawCapture[]
+  links: EvidenceLink[]
+}
+
+export interface ReviewView {
+  scope: ReviewScope
+  verdict: ReviewVerdict
+  reviewed_at: string
+  reviewer: string
+  reviewer_domain: string
+}
+
+export interface JudgmentTarget {
+  tier: string
+  ref_id: string
+  src: string
+  dst: string
+  item: string
+  concluded: boolean
+  decision: string
+  verifier: string
+  decided_at: string
+  evidence_excerpt: string
+  weight_bearing: boolean
+  weight_reasons: string[]
+  required: 'two_scopes_with_structural' | 'single_scope'
+  scopes: ReviewScope[]
+  covered: boolean
+  missing_scopes: string[]
+  reviews: ReviewView[]
+}
+
+export interface JudgmentSummary {
+  concluded: number
+  weight_bearing: number
+  covered: number
+  debt: number
+  debt_by_tier: Record<string, { weight_bearing: number; covered: number; debt: number; unconcluded: number }>
+  reviewed_any: number
+  total_reviews: number
+}
+
+export interface Judgment {
+  targets: JudgmentTarget[]
+  summary: JudgmentSummary
+}
+
+/**
+ * 人读文档：半导体技术与行业说明。
+ * 正文是 Markdown 原文，frontmatter 字段由 docs.export 解析后平铺到这里。
+ */
+export interface Doc {
+  id: string
+  file: string
+  title: string
+  category: string
+  summary: string
+  updated: string
+  source: string
+  order: number
+  body: string
+}
+
+/**
+ * 工作台一级区（面向人类阅读的区在前，生产/参考区在后）：
+ *   总览（读者入口）→ 关键技术（能力依赖里的技术与科技信息）→ 依赖网络（结构）
+ *   → 核验（工作）→ 体系（承载的知识体系与信息网络）→ 工作台（自身能力与排活规则）。
+ */
+export type Area = 'overview' | 'tech' | 'network' | 'verify' | 'system' | 'workbench'
+
+export interface Dataset {
+  nodes: Node[]
+  edges: Edge[]
+  shadow: ShadowEdge[]
+  queue: QueueRow[]
+  capabilities: Capability[]
+  capabilityEdges: CapabilityEdge[]
+  holders: Holder[]
+  stateVars: StateVar[]
+  predictions: Prediction[]
+  assumptions: Assumption[]
+  meta: Meta
+  framework: Framework
+  candidates: Candidate[]
+  docs: Doc[]
+  reviews: Review[]
+  judgment: Judgment
+  evidence: EvidenceData
+}
+
+/**
+ * 枚举标签与口径一律来自 framework.json（真源 schema/framework.json + ic/tables.py）。
+ * 曾经在前端硬编码过一份，与后端 enums.json 漂移后页面会一本正经地展示不存在的口径。
+ */
+export function label(fw: Framework, group: string, value: string): string {
+  return fw.enum_labels[group]?.[value] ?? value
+}
+
+export function substMeaning(fw: Framework, level: number | string): string {
+  return fw.subst_meaning[String(level)] ?? ''
+}
+
+/** 层级展示顺序来自真源，前端不再自己排。 */
+export function tierOrder(fw: Framework): string[] {
+  return fw.tiers.map((t) => t.id)
+}
+
+/**
+ * 层级展示顺序与标签全部来自 framework.json（真源：schema/framework.json + enums.json）。
+ * 曾在前端硬编码过一份 LAYER_ORDER / LAYER_LABEL，与后端漂移后页面会展示不存在的口径。
+ */
+export function layerOrder(fw: Framework): string[] {
+  return Object.keys(fw.enum_labels.layer ?? {})
+}
+
+/**
+ * compat（模型/软件已适配某芯片）不是物料或资金流动，不参与断供传导与割边判定。
+ * 混入会让"某国产 GPU 断供 → 模型公司失联"被算出来，而实际只是少一个可选平台。
+ * 口径来自 framework.buckets.non_flow_types，与后端 ic/config.py 的 NON_FLOW_TYPES 同源。
+ */
+export function nonFlowTypes(fw: Framework): string[] {
+  return fw.buckets.non_flow_types
+}

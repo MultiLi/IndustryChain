@@ -1,0 +1,347 @@
+import { label, layerOrder, substMeaning } from '../types'
+import type { Area, Dataset } from '../types'
+import { buildTechDependencies, sortTechDependencies } from '../tech'
+import type { TechDependency } from '../tech'
+
+function Bar({ label: name, value, max }: { label: string; value: number; max: number }) {
+  const pct = max > 0 ? Math.round((value / max) * 100) : 0
+  return (
+    <div className="bar-row">
+      <span className="bar-label">{name}</span>
+      <span className="bar-track">
+        <span className="bar-fill" style={{ width: `${pct}%` }} />
+      </span>
+      <span className="bar-value">{value}</span>
+    </div>
+  )
+}
+
+export default function Overview({
+  data,
+  onNavigate,
+  onOpenCapability,
+}: {
+  data: Dataset
+  onNavigate: (area: Exclude<Area, 'overview'>, sub?: string) => void
+  onOpenCapability: (id: string) => void
+}) {
+  const fw = data.framework
+  const { counts } = data.meta
+  const byLayer = new Map<string, number>()
+  for (const n of data.nodes) byLayer.set(n.layer, (byLayer.get(n.layer) ?? 0) + 1)
+  const maxLayer = Math.max(1, ...byLayer.values())
+
+  const byEvidence = new Map<string, number>()
+  for (const e of data.edges) byEvidence.set(e.evidence, (byEvidence.get(e.evidence) ?? 0) + 1)
+
+  const bySubst = new Map<number, number>()
+  for (const e of data.edges) bySubst.set(e.subst_level, (bySubst.get(e.subst_level) ?? 0) + 1)
+
+  const byStatus = new Map<string, number>()
+  for (const e of data.edges) byStatus.set(e.status, (byStatus.get(e.status) ?? 0) + 1)
+
+  // 关键瓶颈技术：硬依赖里按不可替代性 → 交付/扩产周期排序，取不重复的技术条目。
+  const allDeps = sortTechDependencies(buildTechDependencies(data))
+  const requires = allDeps.filter((d) => d.edge.relation === 'requires')
+  const highBarrier = requires.filter((d) => d.edge.subst_level >= 4)
+  const featured: TechDependency[] = []
+  const seenItems = new Set<string>()
+  for (const d of requires) {
+    if (seenItems.has(d.edge.item)) continue
+    seenItems.add(d.edge.item)
+    featured.push(d)
+    if (featured.length >= 6) break
+  }
+
+  // 两层分开算：公司关系的节点是公司、能力依赖的节点是能力，混成一个百分比没有可解释性。
+  const pct = (core: number, total: number) => (total > 0 ? Math.round((core / total) * 100) : 0)
+  const l2Pct = pct(counts.core, counts.edges)
+  const l0Pct = pct(counts.capability_core, counts.capability_edges)
+  const tables = fw.tiers.reduce((n, t) => n + t.tables.length, 0)
+  const coreLayers = fw.tiers.filter((t) => ['capability', 'holder', 'company', 'state'].includes(t.id)).length
+  const sysActive = fw.capabilities.filter((c) => c.status === 'active').length
+  const sysPlanned = fw.capabilities.length - sysActive
+
+  return (
+    <>
+      <section className="reader-hero card">
+        <div className="learn-kicker">AI 算力产业链 · 依赖网络</div>
+        <h2>从能力依赖，读懂关键技术</h2>
+        <p className="reader-hero-lead">能力依赖是慢变量：做 EUV 光刻必须有反射镜组，做 HBM 必须用 TSV 堆叠的 DRAM 颗粒，做先进封装必须跨过 CoWoS 与 ABF 载板。每条依赖都对应一项具体的关键技术——先把规格、瓶颈、替代路线与周期拎出来，再用能力档案、科技观测和深度文章把整条链读懂。</p>
+        <div className="learn-hero-stats">
+          <span>
+            <b>{data.capabilities.length}</b>项能力
+          </span>
+          <span>
+            <b>{data.capabilityEdges.length}</b>条能力依赖
+          </span>
+          <span>
+            <b>{highBarrier.length}</b>条高壁垒（4–5 级）
+          </span>
+          <span>
+            <b>{data.stateVars.length}</b>条科技观测
+          </span>
+          <span>
+            <b>{data.docs.length}</b>篇深度文章
+          </span>
+        </div>
+        <div className="reader-hero-actions">
+          <button className="btn" onClick={() => onNavigate('tech', 'key')}>
+            看关键技术 →
+          </button>
+          <button className="btn ghost" onClick={() => onNavigate('tech', 'observations')}>
+            看科技观测
+          </button>
+          <button className="btn ghost" onClick={() => onNavigate('tech', 'knowledge')}>
+            能力档案
+          </button>
+          <button className="btn ghost" onClick={() => onNavigate('network', 'capability')}>
+            能力依赖图
+          </button>
+        </div>
+      </section>
+
+      <section className="overview-section">
+        <div className="kn-section-head">
+          <div>
+            <h2>关键瓶颈技术 · 先看这些</h2>
+            <p>按不可替代性（5 级 → 4 级）与交付/扩产周期排序，取不重复的 6 项关键技术；点开进入供给它的能力档案，看完整依赖与观测。</p>
+          </div>
+          <button className="linklike" onClick={() => onNavigate('tech', 'key')}>
+            全部 {requires.length} 条硬依赖 →
+          </button>
+        </div>
+        <div className="bottleneck-grid">
+          {featured.map((d) => {
+            const spec =
+              d.src?.spec && d.src.spec !== d.edge.item ? d.src.spec : d.dst?.spec || d.src?.spec || ''
+            const lead = Number(d.edge.lead_time_months || 0)
+            return (
+              <button
+                key={d.edge.id}
+                className={`bottleneck-card${d.edge.bucket === 'provisional' ? ' provisional' : ''}`}
+                title={`${d.edge.id} · 打开「${d.srcName}」能力档案`}
+                onClick={() => onOpenCapability(d.edge.src)}
+              >
+                <span className="bottleneck-top">
+                  <span className={`lv lv${d.edge.subst_level}`}>
+                    {d.edge.subst_level} 级 · {substMeaning(fw, d.edge.subst_level)}
+                  </span>
+                  {d.edge.bucket === 'core' ? (
+                    <span className="kn-verified">已核验</span>
+                  ) : (
+                    <span className="tech-pending">待核验</span>
+                  )}
+                </span>
+                <span className="bottleneck-title">{d.edge.item}</span>
+                <span className="bottleneck-chain">
+                  {d.srcName}
+                  <span className="dim"> → 用于 </span>
+                  {d.dstName}
+                </span>
+                {spec && <span className="bottleneck-spec">{spec}</span>}
+                <span className="bottleneck-foot">
+                  {lead > 0 ? (
+                    <span>
+                      <b>{lead}</b> 个月 · 交付/扩产周期
+                    </span>
+                  ) : (
+                    <span className="dim">周期未登记</span>
+                  )}
+                  <span className={`ev ev${d.edge.evidence}`} title={label(fw, 'evidence', d.edge.evidence)}>
+                    {d.edge.evidence}
+                  </span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      <h2>从哪进去</h2>
+      <div className="entry-grid">
+        <section className="card entry">
+          <h2>关键技术</h2>
+          <p className="hint">
+            能力依赖对应的技术条目与规格 · 产能/良率/交期观测 · 能力档案 · 深度文章
+          </p>
+          <div className="entry-nums">
+            <span>
+              <b>{data.capabilityEdges.length}</b>能力依赖
+            </span>
+            <span>
+              <b>{data.stateVars.length}</b>科技观测
+            </span>
+            <span>
+              <b>{data.capabilities.length}</b>能力档案
+            </span>
+            <span>
+              <b>{data.docs.length}</b>深度文章
+            </span>
+          </div>
+          <button className="btn ghost sm" onClick={() => onNavigate('tech')}>
+            去读关键技术
+          </button>
+        </section>
+
+        <section className="card entry">
+          <h2>依赖网络</h2>
+          <p className="hint">
+            能力依赖图（默认）· 公司关系图（上下游探索 / 断供推演 / 路径查询）· 单点清单
+          </p>
+          <div className="entry-nums">
+            <span>
+              <b>{counts.capability_edges}</b>能力依赖
+            </span>
+            <span>
+              <b>{counts.edges}</b>公司关系
+            </span>
+            <span>
+              <b>{counts.single_point_candidates}</b>单点候选
+            </span>
+          </div>
+          <button className="btn ghost sm" onClick={() => onNavigate('network')}>
+            看依赖网络
+          </button>
+        </section>
+
+        <section className="card entry">
+          <h2>核验</h2>
+          <p className="hint">
+            核验队列按优先级排待核条目；待补判断列按列看缺口；候选能力等人工落点
+          </p>
+          <div className="entry-nums">
+            <span>
+              <b>{counts.pending_verify}</b>待核
+            </span>
+            <span>
+              <b>{data.candidates.length}</b>候选能力
+            </span>
+            <span>
+              <b>{counts.capability_provisional}</b>能力依赖未核
+            </span>
+            <span>
+              <b>{data.judgment.summary.debt}</b>复核欠账
+            </span>
+            <span>
+              <b>{data.evidence.raws.length}</b>原始凭证
+            </span>
+          </div>
+          <button className="btn ghost sm" onClick={() => onNavigate('verify')}>
+            去核验
+          </button>
+        </section>
+
+        <section className="card entry">
+          <h2>体系</h2>
+          <p className="hint">
+            工作台承载的参考框架：知识体系（四层体系 / 判断口径）与信息网络（表结构 / 枚举字典）
+          </p>
+          <div className="entry-nums">
+            <span>
+              <b>{coreLayers}</b>核心层
+            </span>
+            <span>
+              <b>{tables}</b>张表
+            </span>
+          </div>
+          <button className="btn ghost sm" onClick={() => onNavigate('system')}>
+            看知识体系与信息网络
+          </button>
+        </section>
+
+        <section className="card entry">
+          <h2>工作台（自身）</h2>
+          <p className="hint">
+            这个系统自己会什么：capabilities.toml 声明的系统能力，与核验队列的排序规则
+          </p>
+          <div className="entry-nums">
+            <span>
+              <b>{sysActive}</b>已生效能力
+            </span>
+            <span>
+              <b>{sysPlanned}</b>规划中
+            </span>
+          </div>
+          <button className="btn ghost sm" onClick={() => onNavigate('workbench')}>
+            看工作台自身
+          </button>
+        </section>
+      </div>
+
+      <div className="grid-2">
+        <section className="card">
+          <h2>核验进度</h2>
+          <div className="verify-rows">
+            <div className="verify-row">
+              <div className="verify-head">
+                <span className="layer layer-company">公司</span>
+                <span className="verify-name">公司关系</span>
+                <span className="big sm">{l2Pct}%</span>
+              </div>
+              <div className="progress">
+                <span className="progress-fill" style={{ width: `${l2Pct}%` }} />
+              </div>
+              <p className="hint">
+                core {counts.core} / provisional {counts.provisional} / 共 {counts.edges} 条
+              </p>
+            </div>
+            <div className="verify-row">
+              <div className="verify-head">
+                <span className="layer layer-capability">能力</span>
+                <span className="verify-name">能力依赖</span>
+                <span className="big sm">{l0Pct}%</span>
+              </div>
+              <div className="progress">
+                <span className="progress-fill" style={{ width: `${l0Pct}%` }} />
+              </div>
+              <p className="hint">
+                core {counts.capability_core} / provisional {counts.capability_provisional} / 共{' '}
+                {counts.capability_edges} 条
+              </p>
+            </div>
+          </div>
+          <p className="hint">
+            影子边 {counts.shadow} 条（D/E 级，不参与任何结论）。单点候选{' '}
+            {counts.single_point_candidates} 条。
+          </p>
+        </section>
+
+        <section className="card">
+          <h2>状态分布（信息层写入）</h2>
+          {[...byStatus.entries()].map(([k, v]) => (
+            <Bar key={k} label={label(fw, 'status', k)} value={v} max={counts.edges} />
+          ))}
+          <p className="hint">
+            状态由 <code>status</code> / status_log 驱动：偏紧、受限、中断意味着该环节已出现约束信号。
+          </p>
+        </section>
+
+        <section className="card">
+          <h2>产业环节分布（公司 / 实体）</h2>
+          {layerOrder(fw)
+            .filter((l) => byLayer.has(l))
+            .map((l) => (
+              <Bar key={l} label={label(fw, 'layer', l)} value={byLayer.get(l) ?? 0} max={maxLayer} />
+            ))}
+        </section>
+
+        <section className="card">
+          <h2>公司关系证据等级与不可替代性</h2>
+          <h3>证据等级</h3>
+          {['A', 'B', 'C', 'D', 'E']
+            .filter((k) => byEvidence.has(k))
+            .map((k) => (
+              <Bar key={k} label={`${k} 级`} value={byEvidence.get(k) ?? 0} max={counts.edges} />
+            ))}
+          <h3>不可替代性</h3>
+          {[5, 4, 3, 2, 1]
+            .filter((k) => bySubst.has(k))
+            .map((k) => (
+              <Bar key={k} label={`L${k}`} value={bySubst.get(k) ?? 0} max={counts.edges} />
+            ))}
+        </section>
+      </div>
+    </>
+  )
+}

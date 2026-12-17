@@ -1,0 +1,241 @@
+{
+  "version": 1,
+  "principle": "稳定性决定核验投入。结构是慢变量，信息是快噪声；快噪声只有落在慢结构上才有价值。",
+
+  "tiers": [
+    {
+      "id": "capability",
+      "name": "能力依赖",
+      "node_semantics": "能力 / 工艺 / 物料规格（不是公司）",
+      "edge_semantics": "物理依赖：做 X 必须有 Y",
+      "stability": "5–10 年",
+      "verify_cost": "低（技术文献、专利、路线图、论文）",
+      "strategy": "一次核验管多年，重仓",
+      "queue_weight": 1000,
+      "tables": ["capabilities", "capability_edges"]
+    },
+    {
+      "id": "holder",
+      "name": "能力持有",
+      "node_semantics": "谁具备该能力、份额、认证状态、是否双源",
+      "edge_semantics": "持有关系",
+      "stability": "季度–年",
+      "verify_cost": "中",
+      "strategy": "定期复验",
+      "queue_weight": 500,
+      "tables": ["capability_holders"]
+    },
+    {
+      "id": "company",
+      "name": "公司关系",
+      "node_semantics": "公司",
+      "edge_semantics": "供货、订单、股权、适配",
+      "stability": "季度",
+      "verify_cost": "高（年报集中度、招股书）",
+      "strategy": "少量、可被信息替代，不重仓",
+      "queue_weight": 0,
+      "tables": ["nodes", "edges", "shadow_edges", "buffers"]
+    },
+    {
+      "id": "state",
+      "name": "状态观测",
+      "node_semantics": "产能、lead time、价格、库存、认证进度",
+      "edge_semantics": "无（只改状态，不改结构）",
+      "stability": "周–月",
+      "verify_cost": "只需采集",
+      "strategy": "增量信息的唯一入口",
+      "queue_weight": 0,
+      "tables": ["status_log", "state_vars"]
+    },
+    {
+      "id": "self",
+      "name": "推导与自检",
+      "node_semantics": "预测记录、承重假设、复核意见、原件证据链",
+      "edge_semantics": "无",
+      "stability": "随结构评分演进",
+      "verify_cost": "到期回填",
+      "strategy": "让结构可被证伪；逾期不回填等于把错判藏起来",
+      "queue_weight": 0,
+      "tables": ["predictions", "assumptions", "reviews", "amendments", "evidence_links"]
+    },
+    {
+      "id": "fin",
+      "name": "财务",
+      "node_semantics": "公司季度财务",
+      "edge_semantics": "无",
+      "stability": "季度",
+      "verify_cost": "采集（规划中）",
+      "strategy": "交叉验证同一笔钱的多次记账",
+      "queue_weight": 0,
+      "tables": ["fin_quarterly"]
+    }
+  ],
+
+  "pipeline": [
+    { "step": 1, "from": "state", "to": "holder/company", "what": "增量信息更新状态观测" },
+    { "step": 2, "from": "holder/company", "to": "capability", "what": "状态沿能力依赖关系传播" },
+    { "step": 3, "from": "capability", "to": "输出", "what": "受影响的能力与公司 + 时间窗 + 置信度" }
+  ],
+
+  "rules": [
+    "信息层只改状态观测，不改结构。落不到某个状态观测上的信息不收。",
+    "机器只提议，不落库。能力节点是判断资产，由人确认后才写入 data/。",
+    "物理依赖存在 ≠ 商业影响兑现。中间有库存缓冲、长协、产能预留、双源策略，推演必须配 buffers 参数。",
+    "compat（能用）与 capital（投钱）都不是供给依赖，不参与断供传导、割边与单点判定。",
+    "单点按能力归组：同一上游卖给 N 个客户是 1 个断点、N 个受害者，按边计数等于用客户数冒充关键性。",
+    "证据不成立与关系不存在是两件事：reject 只记录结论，不自动降级到影子图。"
+  ],
+
+  "priority": {
+    "formula": "分层权重 + 不可替代性 × 100 + 可核验性 + min(下游可达, 20)",
+    "terms": [
+      { "term": "分层权重", "why": "能力依赖一次核验管多年，公司关系按季度变化且最易被公开信息覆盖。能力持有按季度到年变化，但它决定「某能力断供后谁能补位」，错一条传导就错一片，故排在能力依赖之后、公司关系之前。预算按稳定性分配，不按「看起来重要」分配。" },
+      { "term": "不可替代性 × 100", "why": "subst_level 是主导项。能力持有关系没有 subst_level（它不是供给依赖），改用 role 折算：sole 错一条，该能力的单点判定整个翻转。能力持有行的 subst_level 列留空，不虚构。" },
+      { "term": "可核验性", "why": "私有、无公开披露的关系核验成本极高，排在前面是浪费预算。未登记不加分也不减分——不因「还没判断」而惩罚，也不假装它可核验。" },
+      { "term": "min(下游可达, 20)", "why": "旧公式可达无上限，链越长分越高，把蔡司 SMT 顶到 ASML→台积电 之前。封顶后可达只做同分 tiebreak，无法翻转排序。" }
+    ],
+    "verifiability_weight": { "disclosed": 60, "semi": 30, "opaque": 0, "": 0 },
+    "role_weight": { "sole": 500, "primary": 300, "secondary": 100, "qualified": 100, "developing": 100 },
+    "reach_cap": 20
+  },
+
+  "buckets": {
+    "core_evidence": ["A", "B", "C"],
+    "shadow_evidence": ["D", "E"],
+    "non_flow_types": ["compat", "capital"]
+  },
+
+  "field_notes": {
+    "capabilities.last_verified": "规格没有一条核对过原文——spec 目前是行业常识，不是已核验事实。",
+    "capability_edges.last_verified": "能力依赖尚未全部核对原文。核验顺序由队列给出，分层权重把能力依赖排在公司关系之前。",
+    "capability_edges.alt_capabilities": "能力依赖的可替代能力尚未登记，单点判定在能力依赖层等于没做。",
+    "capability_holders.share": "份额口径未统一（HBM4 有 54%/70% 两说），未统一前登记数字等于把噪音写成结论。",
+    "capability_holders.last_verified": "持有关系未核原文。它决定「某能力断供后谁能补位」，错一条传导就错一片。",
+    "edges.alt_suppliers": "10 条已登记，12 组 29 条仍未定性。未登记不等于不存在替代——它只说明还没查。",
+    "edges.strength": "未做规模加权，传导只能给方向，给不出量级。",
+    "edges.verifiability": "可核验性未登记，核验预算只能按不可替代性排序，无法优先排有强制披露的边。",
+    "edges.last_verified": "公司关系全部未核原文，只能用于拓扑推断，不得用于定量结论。",
+    "buffers": "缓冲参数为空：断供推演会系统性高估冲击——库存、长协、产能预留都能吸收一轮断供。",
+    "status_log": "状态变化只能经这里追加（带 trigger 与 source_url），不得直接改 edges.status。",
+    "state_vars": "状态观测已开始登记，口径在 basis 列：投片、位元、收入、价格各是一个标签。缺少 basis 的行无法与同一目标的其它数字比较。",
+    "state_vars.basis": "这个数在数什么。占比类的 basis 写分母的口径：占投片比→wafer_starts，占位元或供应比→bits，占总产能比→wafer_starts。同一 (目标, 变量, basis) 下出现多个不同数值时必须判一个——口径冲突分列保留，不合并、不取平均。",
+    "state_vars.unit": "单位与粒度（千片/月、万片/年、%、周）。粒度写在这里，不要与 basis 混写：口径决定这个数能不能和别的数比，粒度决定怎么换算。",
+    "predictions": "预测已开始登记。判定用哪套序列必须写进 mechanism——口径一换，结论就不可比。predictions.tier_basis 标明主要依据的知识层。",
+    "predictions.basis_refs": "依据可以引用能力、能力边、公司、公司边、状态变量与假设，引用必须真实存在；挂在结构上的预测才能被结构证伪。",
+    "assumptions": "承重假设已开始登记。depends_on_refs 强制校验引用是否存在——引用写进 statement 正文等于不可追溯。",
+    "amendments": "修改记录为空：还没有人用 amend 纠正过已写入的行。任何 amend 都会在这里留一行旧值，改了什么、谁改的、为什么改，以这张表为准。",
+    "reviews": "复核意见为空：核验结论还没有第二意见。复核是带 scope 的同领域独立再取证（evidence / technical / structural），append-only，不覆盖原结论；承重项需至少两个不同 scope 且包含 structural。",
+    "evidence_links": "证据链为空：还没有带 raw 原件的 promote。每次核验升级都绑定一条不可变原件（raw/<id>/ 原件 + meta），摘录必须能在原件文本中找到；本表是 raw → 判断的机器可读凭证，append-only。",
+    "fin_quarterly": "财务层为空，PMF 评分卡与同链条交叉验证都开不了。"
+  },
+
+  "subst_meaning": {
+    "5": "全球唯一来源",
+    "4": "替代需 2 年以上",
+    "3": "替代需 6–24 个月",
+    "2": "多供应商，切换 3–6 个月",
+    "1": "商品化"
+  },
+
+  "derived_enums": [
+    "subst_level"
+  ],
+
+  "enum_labels": {
+    "queue_reason": {
+      "unverified": "未核验",
+      "expired": "复验到期"
+    },
+    "candidate_decision": {
+      "accept": "接受为能力节点",
+      "merge": "并入已有能力",
+      "split": "拆成多个能力",
+      "reject": "拒绝（不是能力）"
+    },
+    "review_tier": {
+      "capability": "能力依赖",
+      "holder": "能力持有",
+      "company": "公司关系"
+    },
+    "review_scope": {
+      "evidence": "一手核对（数字与原文一致）",
+      "technical": "技术判断（工艺可行性与替代周期）",
+      "structural": "结构自洽（冲突、强度与承重）"
+    },
+    "review_verdict": {
+      "uphold": "维持原结论",
+      "challenge": "质疑原结论",
+      "insufficient": "证据不足以判断"
+    },
+    "layer": {
+      "equipment": "设备", "material": "材料", "substrate": "基板", "eda_ip": "EDA/IP",
+      "utility": "电力", "foundry": "代工", "osat": "封测", "memory": "存储",
+      "design": "设计", "interconnect": "互联", "system": "整机",
+      "thermal_power": "散热配电", "cloud": "云", "model": "模型"
+    },
+    "edge_type": {
+      "tech": "技术", "supply": "供给", "infra": "基建", "capital": "资本", "compat": "适配"
+    },
+    "evidence": {
+      "A": "A 级 · 强制披露原文",
+      "B": "B 级 · 权威二手",
+      "C": "C 级 · 行业共识",
+      "D": "D 级 · 单一信源",
+      "E": "E 级 · 传闻"
+    },
+    "status": {
+      "normal": "正常", "tight": "偏紧", "constrained": "受限", "disrupted": "中断"
+    },
+    "shadow_status": {
+      "watch": "观察", "corroborated": "已佐证", "refuted": "已被否认", "promoted": "已升级"
+    },
+    "listed": { "Y": "上市", "N": "非上市" },
+    "capability_kind": {
+      "process": "工艺", "material": "材料", "equipment": "设备", "ip": "IP",
+      "packaging": "封装", "interconnect": "互联", "power": "电力", "capacity": "产能"
+    },
+    "relation": {
+      "requires": "硬依赖（做 X 必须有 Y）",
+      "enables": "使能（缺失不构成硬约束）",
+      "substitutes": "替代"
+    },
+    "holder_role": {
+      "sole": "唯一来源", "primary": "主供", "secondary": "次供",
+      "qualified": "已认证", "developing": "在研"
+    },
+    "verifiability": {
+      "disclosed": "有强制披露",
+      "semi": "需交叉推断",
+      "opaque": "无公开披露"
+    },
+    "target_type": { "capability": "能力", "node": "公司", "edge": "关系" },
+    "state_var": {
+      "capacity": "产能", "utilization": "稼动率", "lead_time": "交期", "price": "价格",
+      "inventory": "库存", "qualification": "认证进度", "yield": "良率", "capex": "资本开支"
+    },
+    "state_basis": {
+      "wafer_starts": "投片（晶圆投入）",
+      "wafer_output": "产出晶圆（良品）",
+      "dies": "裸片",
+      "bits": "位元",
+      "stacks": "堆栈",
+      "units": "出货物量（颗/台/套）",
+      "revenue": "收入/金额",
+      "price": "价格",
+      "time": "时长（交期/周期）"
+    },
+    "tier_basis": {
+      "capability": "能力依赖",
+      "holder": "能力持有",
+      "company": "公司关系",
+      "state": "状态观测"
+    },
+    "confidence": { "high": "高", "medium": "中", "low": "低" },
+    "prediction_status": {
+      "open": "未到期", "hit": "命中", "miss": "落空", "partial": "部分命中", "void": "作废"
+    },
+    "assumption_status": {
+      "standing": "成立", "cracking": "出现裂痕", "broken": "已推翻"
+    }
+  }
+}

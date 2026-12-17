@@ -1,0 +1,30 @@
+# 数据与产物已移出代码仓，落在 ~/WorkBuddy/IndustryChain-data/<env>/（IC_DATA_ROOT 可覆盖）。
+# 下面这些规则是**防回流**用的：若有人按旧习惯在仓内建了 data/ 或跑出 web/dist，
+# 不应被误提交。正常流程不会在仓内产生它们。
+data/
+fin/
+work/
+marts/
+reports/
+derived/
+raw/
+runs/
+envs/
+web/public/data/
+web/dist/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# .workbuddy/ 下只有 skills 随仓共享——团队 agent 靠它拿到内容工作台引导；
+# memory 是本地会话日志，不入仓。
+.workbuddy/*
+!.workbuddy/skills/
+
+# 前端
+web/node_modules/
+web/tsconfig.tsbuildinfo
