@@ -48,7 +48,7 @@ agent_created: true
 | 公司节点、公司关系、影子边、状态日志；能力持有全部字段（`role`／`share`／`share_basis`／核验）；全层 `verifiability`；价格／资本开支等行研观测与 `holder`／`company` 预测；`holder`／`company` 层核验；`evidence` 一手核对 | **行研专家 `research`** | `industrychain-content-production`；复核加载 `industrychain-content-review` |
 | `structural` 结构复核、口径建议 | **宏观研究者 `macro`** | `industrychain-content-review`；不写判断字段 |
 
-- **大模型+算力专家不是新席位**：它是 `technical` 席位 + 领域专长 `llm_compute`（`--expert technical --specialty llm_compute`），仍按 `technical` 的权限、复核资格与玩法；领域战术见 `domains/ai-compute/playbooks/technical.md` 的 `llm_compute` 一节。
+- **大模型+算力专家不是新席位/新专长**：它就是常规 `technical` 技术专家的一种方向，按既有 `technical` 权限与现有领域专长上岗；领域战术见 `domains/ai-compute/playbooks/technical.md` 的「大模型+算力方向」一节。
 - `state_vars.var=inventory` 与 `tier=state` 的预测／假设：技术、行研两席共写。
 - `source_expect`、`note` 是技术／行研可补的公共注释（宏观不写数据字段）；`evidence` 等级与
   `verify_by` 随核验席（`capability` 技术，`holder`／`company` 行研；登记类随登记席）。

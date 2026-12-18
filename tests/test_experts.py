@@ -127,15 +127,6 @@ class ResponsibilitiesContract(unittest.TestCase):
         R = domain.responsibilities()
         self.assertEqual(R["experts_registry_version"], experts.load()["version"])
         self.assertEqual(set(R["specialties"]), set(tables.enums()["layer"]))
-        self.assertEqual(R["version"], 2)
-        # 大模型+算力专家是 technical 的领域专长，不是新的全局专家类型/席位
-        self.assertIn("llm_compute", R["specialties"])
-        self.assertIn("llm_compute", tables.enums()["layer"])
-        self.assertEqual(experts.load()["order"], ["technical", "research", "macro"])
-        self.assertNotIn("llm_compute", seats.content_seats())
-        fw = tables.framework()
-        self.assertEqual(fw["hints"]["layer_to_kind"]["llm_compute"], "capacity")
-        self.assertEqual(fw["enum_labels"]["layer"]["llm_compute"], "大模型+算力")
 
     def _errors(self, mutate_resp=None, mutate_reg=None) -> list[str]:
         reg = copy.deepcopy(experts.load())
@@ -215,7 +206,7 @@ class EffectiveMatrix(unittest.TestCase):
         m = seats.matrix()
         self.assertEqual(m["expert_order"], ["technical", "research", "macro"])
         self.assertEqual(m["expert_registry_version"], 1)
-        self.assertEqual(m["responsibility_version"], 2)
+        self.assertEqual(m["responsibility_version"], 1)
         self.assertEqual(m["actions"]["capture"], ["technical", "research"])
         self.assertEqual(m["actions"]["decide_candidate"], ["technical"])
         self.assertEqual(m["actions"]["verify"], {
@@ -247,8 +238,6 @@ class EffectiveMatrix(unittest.TestCase):
     def test_specialty_validation_and_review_qualification(self):
         self.assertEqual(seats.specialties(), tables.enums()["layer"])
         self.assertEqual(seats.ensure_review("technical", "technical", specialty="memory"), None)
-        self.assertEqual(seats.ensure_review("technical", "technical",
-                                             specialty="llm_compute"), None)
         with self.assertRaises(seats.SeatError) as ctx:
             seats.ensure_review("technical", "technical", specialty="")
         msg = str(ctx.exception)
@@ -259,7 +248,6 @@ class EffectiveMatrix(unittest.TestCase):
         with self.assertRaises(seats.SeatError):
             seats.ensure_review("structural", "research")
         self.assertEqual(seats.ensure_review("structural", "macro", specialty=""), None)
-        self.assertIn("llm_compute", seats.specialties())
 
     def test_owner_resolution_precedence_unchanged(self):
         # 条件行优先于表默认；字段覆盖优先于条件行

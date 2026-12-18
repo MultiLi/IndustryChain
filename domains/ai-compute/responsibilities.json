@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 1,
   "experts_registry_version": 1,
   "specialties": [
     "equipment",
@@ -15,8 +15,7 @@
     "thermal_power",
     "cloud",
     "model",
-    "utility",
-    "llm_compute"
+    "utility"
   ],
   "table_owners": {
     "nodes": {
