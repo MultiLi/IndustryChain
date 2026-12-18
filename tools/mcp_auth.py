@@ -1,6 +1,6 @@
 """MCP 凭证文件管理（本地外部服务的运维小工具）。
 
-    python3 -m tools.mcp_auth init --seats technical,research,macro --principal <主体>
+    python3 -m tools.mcp_auth init --seats technical,llm_compute,research,macro --principal <主体>
     python3 -m tools.mcp_auth add --principal macro-1 --seats macro
     python3 -m tools.mcp_auth rotate --principal macro-1 [--seats macro]
     python3 -m tools.mcp_auth remove --principal macro-1

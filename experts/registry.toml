@@ -4,5 +4,5 @@
 # - 领域包 responsibilities.json 只引用这里的专家 id 与 competency id，不复制定义。
 # - 运行期 actor 指派（谁以哪类专家身份服务哪个领域/专长）是下一步的运行期数据，不进本文件。
 # - order 决定展示与报错的稳定顺序；每个 experts/<id>/ 至少含 profile.toml 与 playbook.md。
-version = 1
-order = ["technical", "research", "macro"]
+version = 2
+order = ["technical", "research", "macro", "llm_compute"]

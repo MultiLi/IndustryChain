@@ -1,0 +1,54 @@
+# 专家类型：大模型+算力专家（方法定义，与领域无关；领域职责见各领域包 responsibilities.json）
+version = 1
+id = "llm_compute"
+name = "大模型+算力专家"
+owns = "大模型算法演进及其训练、推理对芯片、数据中心能力的依赖"
+writes = true
+actions = ["capture", "decide_candidate"]
+review_scopes = ["evidence", "technical"]
+review_scopes_requiring_specialty = ["technical"]
+
+[[competencies]]
+id = "llm_compute.algorithm_evolution"
+name = "大模型算法与范式演进"
+desc = "识别模型架构、训练目标、推理方式、上下文/精度与规模假设的实质变化，判断哪些变化真正改变算力需求。"
+
+[[competencies]]
+id = "llm_compute.workload_mapping"
+name = "训练/推理负载到算力需求的映射"
+desc = "把预训练、后训练与推理负载分解为计算量、内存容量与带宽、互联通信、存储与时延/吞吐约束，给出显式假设与区间。"
+
+[[competencies]]
+id = "llm_compute.chip_dependency"
+name = "对芯片能力的依赖"
+desc = "判定算法/模型负载对加速器、内存、封装、互联、制程与配套芯片能力的硬依赖、使能关系与替代路径。"
+
+[[competencies]]
+id = "llm_compute.datacenter_dependency"
+name = "对数据中心能力的依赖"
+desc = "判定集群规模、网络拓扑、供配电、散热与利用率等数据中心能力对训练/推理的约束、时间常数与替代边界。"
+
+[[competencies]]
+id = "llm_compute.capability_definition"
+name = "大模型与算力能力定义"
+desc = "定义大模型算法、训练/推理负载及相关算力能力节点，按代际与规格拆分；节点描述能力，不是公司、合同或产品型号。"
+
+[[competencies]]
+id = "llm_compute.dependency_relation"
+name = "大模型算力依赖关系"
+desc = "定义大模型算法/负载与芯片、数据中心能力之间的依赖边，区分硬依赖、使能与替代，并给出规格层面的证据。"
+
+[[competencies]]
+id = "llm_compute.forecast_assumption"
+name = "算法-算力协同演进预测与承重假设"
+desc = "以能力依赖或状态观测为依据，登记算法演进带来的算力需求预测、承重假设、时间窗与证伪条件。"
+
+[[competencies]]
+id = "llm_compute.public_annotation"
+name = "公共注释（大模型+算力侧）"
+desc = "补充 source_expect、note 等公共注释列，不因此获得他席判断列。"
+
+[[competencies]]
+id = "llm_compute.verify_capability"
+name = "能力层核验（大模型+算力）"
+desc = "对 capability 层的大模型算法/负载与芯片、数据中心依赖记录给出 promote/reject/hold 结论并锚定原件。"

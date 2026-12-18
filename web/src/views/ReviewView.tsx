@@ -111,7 +111,7 @@ export default function ReviewView({ data, local, onSaved }: Props) {
       <div className="note-box">
         <strong>复核不是独立席位，是带 scope 的盲态独立再取证</strong>
         <span>
-          证据核对（evidence）由技术/行研兼任；技术判断（technical）仅技术专家且需领域；
+          证据核对（evidence）由技术/行研/大模型+算力兼任；技术判断（technical）由技术类专家且需领域；
           结构自洽（structural）仅宏观研究者。复核 append-only，不改原核验结论；
           复核人不得是原结论作者（同 actor_id 或同 reviewer 标识都会被拒）。
           任务行不展示原 verdict / 摘录；请独立读原文后再提交。
@@ -212,6 +212,7 @@ export default function ReviewView({ data, local, onSaved }: Props) {
                               onChange={(e) => setDraft({ ...draft, seat: e.target.value })}
                             >
                               <option value="technical">技术专家</option>
+                              <option value="llm_compute">大模型+算力专家</option>
                               <option value="research">行研专家</option>
                               <option value="macro">宏观研究者</option>
                             </select>

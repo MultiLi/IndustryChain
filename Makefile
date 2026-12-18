@@ -51,7 +51,7 @@ help:  ## 列出可用 target
 	@echo "  prod 写策展数据：make <target> ENV=prod ALLOW_PROD_WRITE=1"
 	@echo ""
 	@echo "  内容编辑者入口（不碰代码与口径）：make desk"
-	@echo "  席位 → 目标映射（agent 第一个调用）：make desk-goals [SEAT=technical|research|macro]"
+	@echo "  席位 → 目标映射（agent 第一个调用）：make desk-goals [SEAT=technical|llm_compute|research|macro]"
 	@echo "  内容 agent 入口（机器可读清单）：make desk-agent"
 
 # ---------------------------------------------------------------- 门禁
@@ -157,7 +157,7 @@ cd:  ## 本地 CD：校验 CI → 备份 → 只读构建 → 切换 → 重启�
 desk:  ## 内容编辑者入口（人）：待办、填报指引、核验提交（不改代码、不跑能力、不构建）
 	@$(PY) -m ic.desk brief
 
-desk-goals:  ## 席位 → 目标映射（agent 与人的第一个调用）：make desk-goals SEAT=technical|research|macro
+desk-goals:  ## 席位 → 目标映射（agent 与人的第一个调用）：make desk-goals SEAT=technical|llm_compute|research|macro
 	@$(PY) -m ic.desk goals $(if $(SEAT),--seat $(SEAT),) --json
 
 desk-agent:  ## 内容 agent 入口：机器可读清单（命令、枚举、可写字段、禁令）

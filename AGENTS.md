@@ -14,6 +14,7 @@
 |---|---|---|
 | 改代码、全局专家注册表（`experts/`）、领域包（`domains/`）、枚举、口径、能力实现、写守卫、前端、测试 | **产品／架构／研发一体化架构角色** | `docs/WORKFLOW.md` + `make ci` + git |
 | 核验能力依赖、能力元数据、技术侧观测、候选能力、缓冲参数 | 内容席位 **技术专家**（`technical`） | MCP `studio_*` 工具（`studio_goals` 起步）；加载生产 skill；复核加载 review skill |
+| 核验大模型算法演进与训练/推理对芯片、数据中心能力的依赖（模型层能力、能力依赖边、相关预测/假设） | 内容席位 **大模型+算力专家**（`llm_compute`，技术类，须 `specialty`） | MCP `studio_*` 工具（`studio_goals` 起步）；加载生产 skill；复核加载 review skill |
 | 核验能力持有、公司关系、份额、行研侧观测 | 内容席位 **行研专家**（`research`） | MCP `studio_*` 工具（`studio_goals` 起步）；加载生产 skill；复核加载 review skill |
 | 结构自洽复核与口径建议 | 内容席位 **宏观研究者**（`macro`） | MCP `studio_reviewable` / `studio_review`；只加载 review skill |
 | 对已有结论做独立复核 | 不是独立角色 | `studio_reviewable` 盲态任务，按 scope 资格提交 `studio_review` |
@@ -31,18 +32,20 @@
 | 席位 | 主要归属 | 不写／禁令 |
 |---|---|---|
 | `technical` 技术专家 | 能力依赖（`capabilities` 元数据与 `spec`、`capability_edges` 含 `alt_capabilities`/`lead_time_months`）；候选能力判决；`buffers`；`edges` 仅 `subst_level`/`alt_suppliers`；`state_vars` 的 `capacity`/`utilization`/`lead_time`/`yield`/`qualification`；`tier_basis=capability` 的预测／假设；`capability` 层核验；`evidence`/`technical` 复核 | 不写 `share`、`share_basis`、`strength`、`strength_basis`；不写公司关系与能力持有；不写 `capability_edges.verifiability`（归行研） |
+| `llm_compute` 大模型+算力专家 | 模型层（`layer=model`）能力定义；与 `technical` 共写 `capability_edges`（大模型/训练/推理负载 → 芯片/数据中心能力）；与 `technical` 共写 `tier_basis=capability/state` 预测与承重假设；`capability` 层核验；候选能力判决；`evidence`/`technical` 复核（`technical` 须声明 `specialty`） | 不写硬件层 `capabilities`（设备/材料/代工/存储/互联/云/电力等，归 `technical`）；不写 `share`/`strength`、公司关系与能力持有、`buffers`、`state_vars`；不写 `capability_edges.verifiability`（归行研）；不改代码与口径 |
 | `research` 行研专家 | 公司节点、`edges` 公司关系、`shadow_edges`、`status_log`；`capability_holders` 判断字段（含 `role`/`share`/`share_basis`/核验）；全层 `verifiability`；`state_vars` 的 `price`/`capex`；`tier_basis=holder`/`company` 的预测／假设；`holder`/`company` 层核验；`evidence` 复核 | 不写能力依赖技术字段、`buffers`；不改代码与口径 |
 | `macro` 宏观研究者 | 只做 `review --scope structural` 与口径建议 | 不写任何判断字段；不做 `evidence`/`technical` 复核；不改派生规则 |
 
-两席共写：`state_vars.var=inventory` 与 `tier=state` 的预测／假设。`source_expect`、`note` 是
-技术／行研可补的公共注释（宏观不写）。`evidence` 等级与 `verify_by` 随核验席；登记类记录随登记席。
-一手核对不是独立席位：技术／行研可兼任 `review --scope evidence`，原字段主负责落库。
+共写：`state_vars.var=inventory` 与 `tier=state` 的预测／假设归 `technical`＋`research`；`capability_edges`
+与 `tier_basis=capability/state` 预测／假设归 `technical`＋`llm_compute`。`source_expect`、`note` 是
+技术类／行研可补的公共注释（宏观不写）。`evidence` 等级与 `verify_by` 随核验席；登记类记录随登记席。
+一手核对不是独立席位：技术类（`technical`／`llm_compute`）／行研可兼任 `review --scope evidence`，原字段主负责落库。
 
 ## 内容生产与复核的硬约束
 
 标准循环：`studio_goals` → `studio_next`／`studio_show` → 检索原文 → `studio_capture` →
 `studio_verify`（`decision=promote`）→ 自动发布。内容侧对外只经 Studio 前端或 MCP 工具；
-写工具显式带 `seat`（`technical|research|macro`），并受 MCP 凭证席位授权 + 领域席位矩阵双重校验。
+写工具显式带 `seat`（`technical|llm_compute|research|macro`），并受 MCP 凭证席位授权 + 领域席位矩阵双重校验。
 MCP 凭证的 `principal` 即运行期 `actor_id`，还必须在当前环境 `work/actors.json` 有 active 指派；
 多专长 actor 必须显式 `specialty`。有效权限 = 凭证席位 ∩ actor 指派 ∩ 专家 profile × 领域职责。
 工具 schema、字段归属与示例见对应 skill、MCP `tools/list` 与 [docs/MCP.md](docs/MCP.md)。
@@ -58,7 +61,7 @@ MCP 凭证的 `principal` 即运行期 `actor_id`，还必须在当前环境 `wo
   绝不改原结论、原核验人或原摘录。
 - **复核人 ≠ 作者。** `studio_review` 拒绝 actor_id 或 reviewer 标识等于目标结论作者的提交；
   独立复核必须换另一个已认证 actor 凭证（MCP principal）；原结论只能由作者席重验修订。
-- **scope 资格固定。** `evidence`：技术／行研兼任；`technical`：仅技术且必须 `specialty`
+- **scope 资格固定。** `evidence`：技术类／行研兼任；`technical`：仅技术类专家（须声明 `specialty`）
   （CLI 兼容别名 `--domain`）；`structural`：仅宏观，专长可空。承重点（core ∪ 单点候选 ∪ sole）需要 ≥2 个不同 scope
   且含至少 1 条 `structural`；覆盖不足只记 warning／欠账，不拦写。
 - **写回自动发布。** `studio_verify`／`studio_verify_batch`／`studio_set`／`studio_append`／

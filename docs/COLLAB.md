@@ -12,8 +12,8 @@
 `ic/content.py` 写回语义，协议与凭证见 [MCP.md](MCP.md)。
 原则与矩阵必须一致：改分工先改本文件，再改契约并跑门禁。席位权限不以职级划分，也没有上级覆盖下级结论的通道。
 
-一句话：**架构一条线（产品／架构／研发一体化）与内容三个专业席位（技术／行研／宏观）；
-核验生产结论，复核是按 `scope`  qualification 的盲态独立再取证，不是独立角色。**
+一句话：**架构一条线（产品／架构／研发一体化）与内容四个专业席位（技术／大模型+算力／行研／宏观）；
+核验生产结论，复核是按 `scope` qualification 的盲态独立再取证，不是独立角色。**
 
 ## 职责纵轴
 
@@ -21,12 +21,13 @@
 |---|---|---|---|---|
 | 架构 | **产品／架构／研发一体化** | 产品口径、代码（`ic/` `tools/` `tests/`）、`experts/` 全局专家注册表、`domains/` 领域包与枚举、能力实现、写守卫、前端 | `make ci` 全绿 + 产物幂等 | **不写任何判断列**；不代替内容席位填数据 |
 | 内容 | **技术专家**（`technical`） | 能力依赖、技术判断、替代周期、缓冲参数；详见下方归属 | 一手披露 + 替代周期有区间 | 不写 `share` / `share_basis` / `strength` / `strength_basis`；不写能力持有的份额 |
+| 内容 | **大模型+算力专家**（`llm_compute`） | 大模型算法演进及其训练、推理对芯片、数据中心能力的依赖；详见下方归属 | 负载→芯片/数据中心能力的规格依据 + 假设区间 | 不写硬件层能力定义、`share`/`strength`、公司关系/能力持有、`buffers`、`state_vars`；不改代码与口径 |
 | 内容 | **行研专家**（`research`） | 能力持有、公司关系、份额与来源可核验性；详见下方归属 | A/B 级披露 + basis 成对 | 不写能力依赖的技术字段与缓冲参数 |
 | 内容 | **宏观研究者**（`macro`） | `structural` 复核与口径建议；不直接写判断字段 | 按结构尺度封闭清单给意见；口径问题反馈架构 | 不直接写任何判断列，不改派生规则；不得做 `evidence` / `technical` 复核；不判技术细节 |
 
 - **架构不拆席**：产品、架构、前端与后端研发由同一个一体化角色负责；代码、领域包、口径与能力实现归它，内容判断与数据行不归它。
-- **复核不是独立席位**：同领域专家换盲态上下文、按封闭清单独立再取证。技术专家可做 `technical` 复核，宏观研究者只做 `structural` 复核。
-- **一手核对不是独立席位**：它是可兼任动作，由能读原文的技术或行研专家执行 `review --scope evidence`。宏观研究者不得做 `evidence` / `technical` 复核。
+- **复核不是独立席位**：同领域专家换盲态上下文、按封闭清单独立再取证。技术类专家（`technical`／`llm_compute`）可做 `technical` 复核，宏观研究者只做 `structural` 复核。
+- **一手核对不是独立席位**：它是可兼任动作，由能读原文的技术类或行研专家执行 `review --scope evidence`。宏观研究者不得做 `evidence` / `technical` 复核。
 - **席位与 actor 必须声明**：MCP 写工具显式传 `seat`，凭证 `principal` 绑定为 `actor_id`；CLI 用
   `--seat`/`--actor`（或 `IC_SEAT`/`IC_ACTOR`），网页写表单显式填 `actor`。MCP 凭证先限制可写席位，
   运行期 actor 指派再限定 expert_type/domain/specialties，最后按专家 profile × 领域职责校验字段与动作。
@@ -54,14 +55,14 @@
 
 ### 技术专家（`technical`）
 
-- **能力依赖**：`capabilities` 的元数据与 `spec`；`capability_edges` 的能力边（含 `alt_capabilities`、`lead_time_months` 等）；能力边的新增与修订。
+- **能力依赖**：`capabilities`（除 `layer=model` 模型层外）的元数据与 `spec`；`capability_edges` 的能力边（含 `alt_capabilities`、`lead_time_months` 等，与 `llm_compute` 共写）；能力边的新增与修订。
 - **能力依赖的 `verifiability` 例外归行研**：`capability_edges.verifiability` 是跨层由行研负责的字段。
 - **公司关系内的技术字段**：只可修订既有 `edges` 的 `subst_level`、`alt_suppliers`；不主笔公司关系。
 - **缓冲参数**：`buffers`。
 - **候选能力判决**：`decide`（接受／合并／拆分／拒绝）。
 - **状态观测**：`state_vars` 中 `var` 为 `capacity`、`utilization`、`lead_time`、`yield`、`qualification` 的登记与修订；`inventory` 与行研共写。
-- **预测与假设**：`predictions.tier_basis=capability`、`assumptions.tier=capability`；`tier=state` 与行研共写。
-- **核验**：负责 `capability` 层的核验；`evidence` 等级与 `verify_by` 随能力核验席（技术）。
+- **预测与假设**：`predictions.tier_basis=capability`、`assumptions.tier=capability`（与 `llm_compute` 共写）；`tier=state` 与行研、`llm_compute` 共写。
+- **核验**：与 `llm_compute` 共担 `capability` 层的核验；`evidence` 等级与 `verify_by` 随能力核验席（技术类）。
 - **复核资格**：`scope=evidence` 与 `scope=technical`（全局 profile）；`technical` 必须填 `--specialty`（兼容别名 `--domain`，如 `memory`、`foundry`，取自领域包 `specialties`）。
 
 ### 行研专家（`research`）
@@ -70,9 +71,25 @@
 - **能力持有**：`capability_holders` 的判断字段全部归行研，含 `role`（sole / primary / …）、`share`、`share_basis`、`verifiability`、核验与新增／修订。
 - **跨层 `verifiability`**：`capability_edges`、`capability_holders`、`edges` 等表中的 `verifiability` 统一归行研。
 - **状态观测**：`state_vars` 中 `var` 为 `price`、`capex` 的登记与修订；`inventory` 与技术共写。`status_log` 归行研。
-- **预测与假设**：`predictions.tier_basis=holder|company`、`assumptions.tier=holder|company`；`tier=state` 与技术共写。
+- **预测与假设**：`predictions.tier_basis=holder|company`、`assumptions.tier=holder|company`；`tier=state` 与技术类共写。
 - **核验**：负责 `holder`、`company` 层的核验；`evidence` 等级与 `verify_by` 随这两层的核验席（行研）。
 - **复核资格**：`scope=evidence`。
+
+### 大模型+算力专家（`llm_compute`）
+
+- **定位**：技术类专家，理解大模型算法演进（架构、训练/后训练与对齐范式、推理方式、上下文/精度/规模假设），
+  并把算法变化落到训练/推理负载，再映射到芯片与数据中心能力的硬依赖、使能关系与替代边界。
+- **能力定义**：模型层（`capabilities.layer=model`）能力节点的定义、`spec`、来源注释与核验；
+  训练/推理负载与芯片、数据中心能力的 `capability_edges`（与 `technical` 共写，遵守同一结构校验）。
+- **预测与假设**：`predictions.tier_basis=capability|state`、`assumptions.tier=capability|state`
+  （与 `technical`／`research` 按矩阵共写）；算法-算力协同演进的预测、承重假设、时间窗与证伪条件。
+- **候选能力判决**：`decide`（接受／合并／拆分／拒绝），与 `technical` 同一决策口径。
+- **核验**：与 `technical` 共担 `capability` 层核验；`evidence` 等级与 `verify_by` 随核验席。
+- **复核资格**：`scope=evidence` 与 `scope=technical`；`technical` 必须填 `--specialty`
+  （取自领域包 `specialties`，如 `model`、`cloud`、`system`）。
+- **不写**：非 `model` 层的能力定义（归 `technical`）；`edges.strength`/`strength_basis`、
+  公司关系、能力持有、`buffers`、`state_vars`（归既有席位）；`capability_edges.verifiability` 归行研；
+  不改代码、口径与领域包。
 
 ### 宏观研究者（`macro`）
 
@@ -82,8 +99,8 @@
 
 ### 跨表与公共字段
 
-- **`evidence` 等级与 `verify_by` 随核验席**：能力依赖随技术，能力持有／公司关系随行研；登记类记录（如状态观测、预测、假设）随登记席位。
-- **`source_expect`、`note` 是内容公共注释字段**：技术／行研专家都可补充；宏观研究者不写任何数据字段；改已有值必须走 `amend` 留旧值、理由与修改人。
+- **`evidence` 等级与 `verify_by` 随核验席**：能力依赖随技术类（`technical`／`llm_compute`），能力持有／公司关系随行研；登记类记录（如状态观测、预测、假设）随登记席位。
+- **`source_expect`、`note` 是内容公共注释字段**：技术类（`technical`／`llm_compute`）／行研专家都可补充；宏观研究者不写任何数据字段；改已有值必须走 `amend` 留旧值、理由与修改人。
 - **改值与新增**：`set` 只填空列且字段须归本席位；已有值只能 `amend`（带 `--reason`、`--by`）；`add` 按表归属校验，能力侧数据归技术，公司关系与能力持有归行研。
 - **通用 `append` 不允许写 `reviews`**：复核意见只能通过专用 `review` 命令追加。
 - `reviews` 永久 append-only、不可 `amend`；`last_verified` 只能经 `verify` 写，`edges.status` 变更必须走 `status_log`。
@@ -111,8 +128,8 @@
 
 | scope | 挡住什么错 | 谁有资格 |
 |---|---|---|
-| `evidence` | 数字与原文不符、口径错配、摘录张冠李戴、来源等级与实质不符 | 能读披露原文的技术／行研席位兼任；**不需要专家头衔** |
-| `technical` | 工艺上不可能、替代周期判错、把「能做」当「在量产」、孤源判断错误 | 该领域技术专家（`--specialty` 必填） |
+| `evidence` | 数字与原文不符、口径错配、摘录张冠李戴、来源等级与实质不符 | 能读披露原文的技术类／行研席位兼任；**不需要专家头衔** |
+| `technical` | 工艺上不可能、替代周期判错、把「能做」当「在量产」、孤源判断错误；模型/负载约束上不可能、算法演进依赖或替代周期判错、把工程可行当已部署/已量产 | 该领域技术类专家（`technical`／`llm_compute`，`--specialty` 必填） |
 | `structural` | 结构不自洽、与已核结论冲突、结论强度超证据等级 | 宏观研究者（`domain` 可空） |
 
 `evidence` 是来源等级，不是核对动作。C 级来源可以既真实又不足格；A 级 10-K 也可以被引错口径（投片当位元）。判了等级不等于对过数字。
@@ -130,7 +147,7 @@
 
 无资格判：这条关系是否成立、份额是否合理、结构该不该拆。
 
-**`technical`：只能质疑以下四类**
+**`technical`：只能质疑以下四类**（涉及大模型算法/负载与芯片、数据中心能力的记录，工艺/架构/负载约束与以下边界同样适用）
 
 1. 工艺上不可能（良率 / 线宽 / 层数 / 材料体系）。
 2. 替代周期判错（`subst_level` 1–5 的分界）。

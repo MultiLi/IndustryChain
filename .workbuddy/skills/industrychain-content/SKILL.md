@@ -1,6 +1,6 @@
 ---
 name: industrychain-content
-description: IndustryChain Studio 的内容工作总入口与席位/动作路由。所有内容动作通过工作台服务端的 MCP 工具（studio_*）完成；前端与 MCP 是同一 studio 的两个交界面，不通过 CLI、构建或直接改库。当用户要求核验依赖、补 verifiability / strength / share、新增结构数据、写预测、判决候选能力、复核已有结论或判断现在该做什么时使用：先判定是一体化架构角色还是内容三席位（technical / research / macro），再判定内容生产还是带 scope 的盲态复核，加载对应 skill。
+description: IndustryChain Studio 的内容工作总入口与席位/动作路由。所有内容动作通过工作台服务端的 MCP 工具（studio_*）完成；前端与 MCP 是同一 studio 的两个交界面，不通过 CLI、构建或直接改库。当用户要求核验依赖、补 verifiability / strength / share、新增结构数据、写预测、判决候选能力、复核已有结论或判断现在该做什么时使用：先判定是一体化架构角色还是内容席位（technical / llm_compute / research / macro），再判定内容生产还是带 scope 的盲态复核，加载对应 skill。
 description_en: Entry point and task router for IndustryChain Studio content work. All content operations go through the studio MCP tools (studio_*); frontend and MCP are the two interfaces of the same studio, never CLI or direct DB edits.
 agent_created: true
 ---
@@ -40,29 +40,30 @@ agent_created: true
 | 改代码、`experts/` 专家注册表、`domains/` 领域包、枚举、口径、能力实现、写守卫、测试、前端 | **产品／架构／研发一体化架构角色** | 仓内开发流程（`docs/WORKFLOW.md` + git + CI）；**不写判断列** |
 | 核验、补列、追加观测／预测、新增结构数据、判决候选、复核 | 内容侧 | MCP `studio_*` 工具（人也可用前端），继续下面两步 |
 
-## 第二步：确认内容席位（`technical` / `research` / `macro`）
+## 第二步：确认内容席位（`technical` / `llm_compute` / `research` / `macro`）
 
 | 你的任务 | 席位 | 加载 |
 |---|---|---|
 | 能力依赖、能力元数据／`spec`、能力边、`alt_capabilities`／`lead_time_months`、候选能力判决、`buffers`；公司关系边上的 `subst_level`／`alt_suppliers`；技术侧状态观测与预测；`capability` 层核验；`technical` 复核 | **技术专家 `technical`** | `industrychain-content-production`；复核加载 `industrychain-content-review` |
+| 大模型算法演进及其训练/推理对芯片、数据中心能力的依赖：模型层（`layer=model`）能力定义、与 `technical` 共写能力依赖边与 `capability|state` 预测/假设、`capability` 层核验、候选能力判决、`evidence`/`technical` 复核（须领域 `specialty`） | **大模型+算力专家 `llm_compute`**（技术类） | `industrychain-content-production`；复核加载 `industrychain-content-review` |
 | 公司节点、公司关系、影子边、状态日志；能力持有全部字段（`role`／`share`／`share_basis`／核验）；全层 `verifiability`；价格／资本开支等行研观测与 `holder`／`company` 预测；`holder`／`company` 层核验；`evidence` 一手核对 | **行研专家 `research`** | `industrychain-content-production`；复核加载 `industrychain-content-review` |
 | `structural` 结构复核、口径建议 | **宏观研究者 `macro`** | `industrychain-content-review`；不写判断字段 |
 
-- `state_vars.var=inventory` 与 `tier=state` 的预测／假设：技术、行研两席共写。
-- `source_expect`、`note` 是技术／行研可补的公共注释（宏观不写数据字段）；`evidence` 等级与
-  `verify_by` 随核验席（`capability` 技术，`holder`／`company` 行研；登记类随登记席）。
-- **一手核对不是独立席位**：由能读原文的技术或行研专家兼任 `studio_review --scope evidence`；
+- `state_vars.var=inventory` 与 `tier=state` 的预测／假设：技术、行研两席共写；`capability_edges` 与 `tier_basis=capability|state` 预测/假设：`technical`、`llm_compute` 共写。
+- `source_expect`、`note` 是技术类／行研可补的公共注释（宏观不写数据字段）；`evidence` 等级与
+  `verify_by` 随核验席（`capability` 技术类，`holder`／`company` 行研；登记类随登记席）。
+- **一手核对不是独立席位**：由能读原文的技术类或行研专家兼任 `studio_review --scope evidence`；
   原字段主负责落库，复核本身只追加 `reviews`。
-- **复核不是独立角色**：同领域专家换盲态上下文重新取证。技术可做 `evidence`／`technical`；
+- **复核不是独立角色**：同领域专家换盲态上下文重新取证。技术类（`technical`／`llm_compute`）可做 `evidence`／`technical`（`technical` 须领域 `specialty`）；
   行研可做 `evidence`；**宏观只做 `structural` 与口径建议，不得做 `evidence`／`technical`，也不写判断字段**。
-- 写工具必须传 `seat`（`technical|research|macro`）。MCP 凭证只允许它被授予的席位集合：
+- 写工具必须传 `seat`（`technical|llm_compute|research|macro`）。MCP 凭证只允许它被授予的席位集合：
   凭证未授予该席位会被服务端拒绝；席位归属再由生效矩阵（`experts/` × `responsibilities.json`）校验。两者不是一回事。
 
 ## 第三步：确认动作类型
 
 1. **内容生产**（核验、填列、追加、新增、改错、候选判决）→ 加载 `industrychain-content-production`。
 2. **复核**（“复核／质疑／第二意见／抽查一条已有结论”）→ 加载 `industrychain-content-review`。
-   先按 scope 选资格：`evidence` 技术／行研；`technical` 仅技术且需 `specialty`；`structural` 仅宏观。
+   先按 scope 选资格：`evidence` 技术类／行研；`technical` 仅技术类且需 `specialty`；`structural` 仅宏观。
    **提交前先盲态独立取证，不看原 verdict／note／摘录；不要调用 `studio_show` 或按目标 row 查
    `studio_records`／原摘录来偷看原判断。**
 3. **只是想知道现在该做什么** → 先调用 `studio_goals {seat}` 或

@@ -35,7 +35,7 @@ domains/
 
 **内核稳定（不能只靠改包）：**
 
-- 专家类型（`technical / research / macro`）的方法、动作、复核资格与 competency 在全局 `experts/`，所有领域共享；领域包只引用 id，不复制定义。
+- 专家类型（`technical / research / macro / llm_compute`）的方法、动作、复核资格与 competency 在全局 `experts/`，所有领域共享；领域包只引用 id，不复制定义。
 - 表结构与列定义在 `ic/tables.py`；六类知识层 id 固定为 `capability / holder / company / state / self / fin`，
   领域包改其名称、说明与权重，不改 id 与承载表。
 - 证据纪律（raw 原件锚定、append-only、复核不覆盖、prod 只读、发布只重建派生区）不可由领域包关闭。
