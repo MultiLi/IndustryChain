@@ -62,10 +62,15 @@ export default function Overview({
     if (featured.length >= 6) break
   }
 
-  // 两层分开算：公司关系的节点是公司、能力依赖的节点是能力，混成一个百分比没有可解释性。
+  // 按知识层分开算：公司关系/能力依赖/能力持有语义不同，混成一个百分比没有可解释性；
+  // 覆盖口径是当前记录是否绑定 raw 证据链（evidence_links），不是队列待核或复核欠账。
   const pct = (core: number, total: number) => (total > 0 ? Math.round((core / total) * 100) : 0)
-  const l2Pct = pct(counts.core, counts.edges)
-  const l0Pct = pct(counts.capability_core, counts.capability_edges)
+  const ev = data.judgment.evidence
+  const coverageTiers = [
+    { id: 'company', badge: '公司', name: '公司关系', layer: 'company' },
+    { id: 'capability', badge: '能力', name: '能力依赖', layer: 'capability' },
+    { id: 'holder', badge: '持有', name: '能力持有', layer: 'holder' },
+  ] as const
   const tables = fw.tiers.reduce((n, t) => n + t.tables.length, 0)
   const coreLayers = fw.tiers.filter((t) => ['capability', 'holder', 'company', 'state'].includes(t.id)).length
   const sysActive = fw.capabilities.filter((c) => c.status === 'active').length
@@ -224,13 +229,13 @@ export default function Overview({
           </p>
           <div className="entry-nums">
             <span>
-              <b>{counts.pending_verify}</b>待核
+              <b>{counts.pending_verify}</b>队列待核
             </span>
             <span>
               <b>{data.candidates.length}</b>候选能力
             </span>
             <span>
-              <b>{counts.capability_provisional}</b>能力依赖未核
+              <b>{counts.evidence_missing}</b>缺原文链
             </span>
             <span>
               <b>{data.judgment.summary.debt}</b>复核欠账
@@ -283,39 +288,39 @@ export default function Overview({
 
       <div className="grid-2">
         <section className="card">
-          <h2>核验进度</h2>
+          <h2>原文证据链覆盖（evidence_links → raw 原件）</h2>
           <div className="verify-rows">
-            <div className="verify-row">
-              <div className="verify-head">
-                <span className="layer layer-company">公司</span>
-                <span className="verify-name">公司关系</span>
-                <span className="big sm">{l2Pct}%</span>
-              </div>
-              <div className="progress">
-                <span className="progress-fill" style={{ width: `${l2Pct}%` }} />
-              </div>
-              <p className="hint">
-                core {counts.core} / provisional {counts.provisional} / 共 {counts.edges} 条
-              </p>
-            </div>
-            <div className="verify-row">
-              <div className="verify-head">
-                <span className="layer layer-capability">能力</span>
-                <span className="verify-name">能力依赖</span>
-                <span className="big sm">{l0Pct}%</span>
-              </div>
-              <div className="progress">
-                <span className="progress-fill" style={{ width: `${l0Pct}%` }} />
-              </div>
-              <p className="hint">
-                core {counts.capability_core} / provisional {counts.capability_provisional} / 共{' '}
-                {counts.capability_edges} 条
-              </p>
-            </div>
+            {coverageTiers.map((t) => {
+              const v = ev.by_tier[t.id]
+              const p = pct(v.covered, v.total)
+              const miss = v.missing_by_decision
+              return (
+                <div className="verify-row" key={t.id}>
+                  <div className="verify-head">
+                    <span className={`layer layer-${t.layer}`}>{t.badge}</span>
+                    <span className="verify-name">{t.name}</span>
+                    <span className="big sm">{p}%</span>
+                  </div>
+                  <div className="progress">
+                    <span className="progress-fill" style={{ width: `${p}%` }} />
+                  </div>
+                  <p className="hint">
+                    已有原文链 {v.covered} / {v.total} 条 · 缺 {v.missing}（hold{' '}
+                    {miss.hold ?? 0} / reject {miss.reject ?? 0} / promote 无链{' '}
+                    {miss.promote ?? 0} / 未结论 {miss.undecided ?? 0}）
+                  </p>
+                </div>
+              )
+            })}
           </div>
           <p className="hint">
             影子边 {counts.shadow} 条（D/E 级，不参与任何结论）。单点候选{' '}
             {counts.single_point_candidates} 条。
+          </p>
+          <p className="hint">
+            「队列待核」只数 decision 为空的待办；「复核欠账」只数承重目标的 scope 覆盖；
+            两者为 0 都不等于全部判断已核对原文。原文证据链覆盖按当前表全部行与{' '}
+            <code>evidence_links</code> 现算。
           </p>
         </section>
 

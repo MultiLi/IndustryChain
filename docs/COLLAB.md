@@ -162,6 +162,12 @@ verdict 沿用现有枚举：`uphold` / `challenge` / `insufficient`。`--reason
 
 复核欠账由统一判断投影现算：`status` 报数，`graph.validate` 出 warning；欠账不改写数据、不阻止核验或复核写入。
 
+**原文证据链覆盖是独立口径。** 当前知识表（`capability_edges` / `capability_holders` / `edges`）的每一行
+至少绑定一条 `evidence_links`（raw 原件证据链）才算覆盖，按 `capability` / `holder` / `company` 三层现算。
+`verify_queue.reason` 只是生成队列时的入队原因，已结论行保留在队列时会变旧，不能当实时欠账清单；
+队列待核（`decision` 为空）与复核欠账（承重目标的 scope 覆盖）也都不等于「全部核对了原文」，
+两者为 0 不代表没有原文证据链缺口。原文链缺口按层交回对应核验席（能力依赖—技术；能力持有／公司关系—行研）。
+
 ## 分批
 
 存量按承重而非领域分批（宏观是横切的，无法按领域工作）。「一次性成本」不是放弃标准的理由——**关键不在批多小，在每批有没有封闭清单**。有清单，300 条也能做；没清单，15 条也是走过场。

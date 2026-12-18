@@ -63,6 +63,10 @@ export default function BoardView({ data }: { data: Dataset }) {
           <span className="stat-num">{unattributedTotal}</span>
           <span className="stat-label">未归位指标（历史/未映射）</span>
         </div>
+        <div className="stat">
+          <span className="stat-num">{board.evidence?.total?.missing ?? 0}</span>
+          <span className="stat-label">原文证据链缺口（当前全知识层）</span>
+        </div>
       </div>
 
       <h2>actor 指派（{board.actors.assignments.length} 条）</h2>
@@ -133,7 +137,9 @@ export default function BoardView({ data }: { data: Dataset }) {
               <th>复核欠账</th>
               <th>复核</th>
               <th>核验动作</th>
-              <th>证据链</th>
+              <th>原文证据覆盖</th>
+              <th>原文缺口</th>
+              <th>历史证据链动作</th>
             </tr>
           </thead>
           <tbody>
@@ -158,16 +164,20 @@ export default function BoardView({ data }: { data: Dataset }) {
                   <td>{q.review_debt}</td>
                   <td>{q.reviews_submitted}</td>
                   <td>{q.verifications}</td>
+                  <td>{q.evidence_covered} / {q.evidence_total}</td>
+                  <td>{q.evidence_missing}</td>
                   <td>{q.evidence_links}</td>
                 </tr>,
                 openSlice === k && (
                   <tr key={`${k}:detail`} className="detail-row">
-                    <td colSpan={11}>
+                    <td colSpan={13}>
                       <div className="detail">
                         <div className="detail-head">
                           <code>{s.domain}</code> · {s.expert_type} · {s.specialty || '全域'}
                           <span>
-                            历史证据链 {q.evidence_links} · actor 动作 {q.actions}
+                            原文证据覆盖 {q.evidence_covered}/{q.evidence_total} · 缺{' '}
+                            {q.evidence_missing} · 历史证据链动作 {q.evidence_links} · actor 动作{' '}
+                            {q.actions}
                           </span>
                         </div>
                         {s.goals.length === 0 ? (
@@ -201,6 +211,11 @@ export default function BoardView({ data }: { data: Dataset }) {
           </tbody>
         </table>
       )}
+      <p className="hint">
+        「待核」= 队列 decision 为空；「复核欠账」= 承重目标 scope 覆盖；「原文证据覆盖」=
+        当前记录是否绑定 raw 证据链（evidence_links）。三者口径不同：待核=0 或复核欠账=0
+        都不等于全部判断已核对原文；「历史证据链动作」只是历史写回条数，不是当前覆盖率。
+      </p>
       {unattributedTotal > 0 && (
         <p className="hint">
           未归位指标：{Object.entries(board.unattributed).filter(([, n]) => n > 0).map(([k, n]) => `${k}=${n}`).join('，')}。

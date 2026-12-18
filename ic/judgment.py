@@ -15,6 +15,13 @@ from __future__ import annotations
 
 from . import graphops, tables
 
+EVIDENCE_TIERS = (
+    ("capability", "capability_edges"),
+    ("holder", "capability_holders"),
+    ("company", "edges"),
+)
+MISSING_DECISIONS = ("hold", "reject", "promote", "undecided")
+
 
 def _blank_target(tier: str, ref: str) -> dict:
     return {"tier": tier, "ref_id": ref, "src": "", "dst": "", "item": "",
@@ -76,6 +83,76 @@ def _scope_gaps(scopes: list[str], weight_bearing: bool) -> list[str]:
             missing.append("evidence_or_technical")
         return missing
     return [] if scopes else ["any_scope"]
+
+
+def evidence_coverage(data: dict[str, list[dict]] | None = None) -> dict:
+    """原文证据链覆盖（按知识层现算，不看队列 reason / 复核欠账）。
+
+    口径：
+    - 覆盖 = 当前知识表里的记录在 ``evidence_links`` 至少绑定一条 raw 证据链；
+    - 缺链 = 还没有证据链的记录，按队列结论拆成 hold / reject / promote / undecided
+      （已 promote 却无链是明确异常，单列在 promote 桶）；
+    - ``verify_queue.reason`` 只是生成队列时的入队原因，随写入保留历史行而变旧，
+      不能当成实时欠账清单；
+    - ``review debt`` 只衡量承重目标的 scope 覆盖，同样不等于原文核对覆盖。
+
+    覆盖按当前表全量行算，不只看 core/provisional 或承重点。
+    """
+    if data is None:
+        data = {
+            "capability_edges": tables.read_table("capability_edges"),
+            "capability_holders": tables.read_table("capability_holders"),
+            "edges": tables.read_table("edges"),
+            "evidence_links": tables.read_table("evidence_links"),
+            "verify_queue": tables.read_table("verify_queue"),
+        }
+    linked = {
+        (str(link.get("tier") or "").strip(), str(link.get("ref_id") or "").strip())
+        for link in data.get("evidence_links", [])
+        if str(link.get("tier") or "").strip()
+        and str(link.get("ref_id") or "").strip()
+        and str(link.get("raw_id") or "").strip()
+    }
+    decisions = {
+        (str(q.get("tier") or "").strip(), str(q.get("ref_id") or "").strip()):
+            str(q.get("decision") or "").strip()
+        for q in data.get("_queue", data.get("verify_queue", []))
+    }
+    by_tier: dict[str, dict] = {}
+    for tier, table in EVIDENCE_TIERS:
+        rows = data.get(table, [])
+        covered = 0
+        missing_by_decision = dict.fromkeys(MISSING_DECISIONS, 0)
+        for row in rows:
+            key = (tier, str(row.get("id") or "").strip())
+            if key in linked:
+                covered += 1
+                continue
+            decision = decisions.get(key, "")
+            bucket = decision if decision in ("hold", "reject", "promote") else "undecided"
+            missing_by_decision[bucket] += 1
+        total = len(rows)
+        by_tier[tier] = {
+            "total": total,
+            "covered": covered,
+            "missing": total - covered,
+            "missing_by_decision": missing_by_decision,
+        }
+    total = sum(v["total"] for v in by_tier.values())
+    covered = sum(v["covered"] for v in by_tier.values())
+    missing_by_decision = {
+        bucket: sum(v["missing_by_decision"][bucket] for v in by_tier.values())
+        for bucket in MISSING_DECISIONS
+    }
+    return {
+        "by_tier": by_tier,
+        "total": {
+            "total": total,
+            "covered": covered,
+            "missing": total - covered,
+            "missing_by_decision": missing_by_decision,
+        },
+    }
 
 
 def projection(data: dict[str, list[dict]] | None = None) -> dict:
@@ -214,6 +291,7 @@ def projection(data: dict[str, list[dict]] | None = None) -> dict:
             "reviewed_any": sum(1 for t in concluded if t["scopes"]),
             "total_reviews": len(data["reviews"]),
         },
+        "evidence": evidence_coverage(data),
     }
 
 

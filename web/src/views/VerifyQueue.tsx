@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { saveVerify } from '../data'
 import type { Dataset, EvidenceLink, QueueRow, RawCapture } from '../types'
 import { label, substMeaning } from '../types'
@@ -121,6 +121,8 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
   }
 
   const capabilityCount = data.queue.filter((r) => r.tier === 'capability').length
+  const pendingCount = data.queue.filter((r) => !(r.decision || '').trim()).length
+  const decidedCount = data.queue.length - pendingCount
 
   return (
     <div>
@@ -160,6 +162,11 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
 
       <div className="hint">
         按核验优先级排序：层权重 + 不可替代性 + 可核验性 + 下游可达封顶。
+        <span>
+          {' '}队列待核 {pendingCount} 条 / 已结论保留 {decidedCount} 条；已结论行的
+          <code>reason</code> 为生成队列时的入队原因（发布快照已清空），不是实时欠账。
+          原文证据链缺口请以总览「原文证据链覆盖」为准。
+        </span>
         <details className="more">
           <summary>为什么这么排（公式与口径）</summary>
           <p>
@@ -198,10 +205,11 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <>
+          {rows.map((r) => {
+            const links = evidenceByJudgment.get(keyOf(r)) ?? []
+            return (
+            <Fragment key={keyOf(r)}>
               <tr
-                key={keyOf(r)}
                 className={open === keyOf(r) ? 'row open' : 'row'}
                 onClick={() => toggle(r)}
               >
@@ -210,7 +218,7 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
                   <span className={`layer layer-${r.tier}`}>
                     {label(fw, 'review_tier', r.tier) || r.tier}
                   </span>
-                  {r.reason === 'expired' && (
+                  {r.reason === 'expired' && !(r.decision || '').trim() && (
                     <span className="expired">{label(fw, 'queue_reason', 'expired')}</span>
                   )}
                 </td>
@@ -238,7 +246,14 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
                 <td className="dim">{r.source_expect || '（未写）'}</td>
                 <td>
                   {r.decision ? (
-                    <span className={`dec dec-${r.decision}`}>{r.decision}</span>
+                    <>
+                      <span className={`dec dec-${r.decision}`}>{r.decision}</span>
+                      {links.length > 0 ? (
+                        <span className="dim"> · 原文链 {links.length}</span>
+                      ) : (
+                        <span className="expired"> · 缺原文链</span>
+                      )}
+                    </>
                   ) : (
                     <span className="dim">待核</span>
                   )}
@@ -257,7 +272,6 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
                         </span>
                       </div>
                       {(() => {
-                        const links = evidenceByJudgment.get(keyOf(r)) ?? []
                         if (links.length === 0) return null
                         return (
                           <div className="evidence-inline">
@@ -390,8 +404,9 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
                   </td>
                 </tr>
               )}
-            </>
-          ))}
+            </Fragment>
+            )
+          })}
         </tbody>
       </table>
     </div>

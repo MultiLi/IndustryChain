@@ -115,6 +115,8 @@ export default function ReviewView({ data, local, onSaved }: Props) {
           结构自洽（structural）仅宏观研究者。复核 append-only，不改原核验结论；
           复核人不得是原结论作者（同 actor_id 或同 reviewer 标识都会被拒）。
           任务行不展示原 verdict / 摘录；请独立读原文后再提交。
+          复核欠账为 0 只表示承重目标的 scope 覆盖齐全，不代表全部判断已绑定原文证据链；
+          原文证据链缺口见总览「原文证据链覆盖」。
         </span>
       </div>
 
@@ -129,7 +131,7 @@ export default function ReviewView({ data, local, onSaved }: Props) {
         </div>
         <div className="stat">
           <span className="stat-num">{sum.debt}</span>
-          <span className="stat-label">复核欠账（仅 warning，不拦写）</span>
+          <span className="stat-label">复核欠账（仅 scope 覆盖，不拦写；≠原文核对）</span>
         </div>
         <div className="stat">
           <span className="stat-num">{sum.concluded}</span>
