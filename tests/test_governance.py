@@ -190,6 +190,54 @@ class RawEvidenceGate(_TempEnv):
 
 
 class JudgmentProjection(_TempEnv):
+    def test_evidence_coverage_is_separate_from_queue_reason_and_review_debt(self):
+        data = {
+            "capability_edges": [{"id": "CE1"}, {"id": "CE2"}],
+            "capability_holders": [{"id": "H1"}, {"id": "H2"}],
+            "edges": [{"id": "E1"}, {"id": "E2"}],
+            "evidence_links": [
+                {"tier": "capability", "ref_id": "CE1", "raw_id": "R-1"},
+                {"tier": "holder", "ref_id": "H1", "raw_id": "R-2"},
+                {"tier": "company", "ref_id": "E1", "raw_id": "R-3"},
+                # raw 缺失的坏链不算覆盖
+                {"tier": "holder", "ref_id": "H2", "raw_id": ""},
+            ],
+            "_queue": [
+                {"tier": "company", "ref_id": "E1", "decision": "promote",
+                 "reason": "unverified"},
+                {"tier": "holder", "ref_id": "H2", "decision": "hold",
+                 "reason": "unverified"},
+                {"tier": "company", "ref_id": "E2", "decision": "reject",
+                 "reason": "unverified"},
+                {"tier": "capability", "ref_id": "CE2", "decision": "promote",
+                 "reason": "unverified"},
+            ],
+        }
+        ev = judgment.evidence_coverage(data)
+        self.assertEqual(ev["by_tier"]["capability"], {
+            "total": 2, "covered": 1, "missing": 1,
+            "missing_by_decision": {"hold": 0, "reject": 0, "promote": 1, "undecided": 0},
+        })
+        self.assertEqual(ev["by_tier"]["holder"], {
+            "total": 2, "covered": 1, "missing": 1,
+            "missing_by_decision": {"hold": 1, "reject": 0, "promote": 0, "undecided": 0},
+        })
+        self.assertEqual(ev["by_tier"]["company"], {
+            "total": 2, "covered": 1, "missing": 1,
+            "missing_by_decision": {"hold": 0, "reject": 1, "promote": 0, "undecided": 0},
+        })
+        self.assertEqual(ev["total"]["total"], 6)
+        self.assertEqual(ev["total"]["covered"], 3)
+        self.assertEqual(ev["total"]["missing"], 3)
+        self.assertEqual(ev["total"]["missing_by_decision"],
+                         {"hold": 1, "reject": 1, "promote": 1, "undecided": 0})
+
+    def test_projection_exposes_evidence_coverage_without_changing_review_debt(self):
+        proj = judgment.projection(self.data())
+        self.assertIn("evidence", proj)
+        self.assertEqual(proj["evidence"], judgment.evidence_coverage(self.data()))
+        self.assertIn("debt", proj["summary"])
+
     def test_core_single_point_and_sole_are_all_weight_bearing(self):
         proj = judgment.projection(self.data())
         # test 环境有单点候选（subst_level≥4 且未登记替代）

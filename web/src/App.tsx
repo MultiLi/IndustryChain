@@ -194,9 +194,12 @@ export default function App() {
   if (!data || !graph) return <div className="loading">加载中…</div>
 
   const { counts } = data.meta
-  // 两层分开判：公司关系全核验了但能力依赖还有 provisional 时，横幅必须照旧挂着。
-  // 合成一个判据会让「物理层已核验、公司层未核验」被误报成全部未核验。
-  const unverified = counts.provisional > 0 || counts.capability_provisional > 0
+  // 原文证据链缺口按全知识层显示（含能力持有），与「队列待核」「复核欠账」分开；
+  // 队列/复核为 0 不代表全部判断已核对原文。
+  const ev = data.judgment.evidence
+  const evTier = ev.by_tier
+  const evMiss = ev.total.missing_by_decision
+  const unverified = counts.evidence_missing > 0
   const curArea = AREAS.find((a) => a.id === area)!
   const curSub = area === 'overview' ? '' : sub[area]
 
@@ -238,11 +241,14 @@ export default function App() {
 
       {unverified && (
         <div className="banner">
-          <strong>未核验数据</strong>
+          <strong>原文证据链缺口 {counts.evidence_missing} 条</strong>
           <span>
-            公司关系 {counts.provisional} / {counts.edges} 条尚未核对原文（core {counts.core}）；
-            能力依赖 {counts.capability_provisional} / {counts.capability_edges} 条尚未核对原文
-            （core {counts.capability_core}）。未核验的关系不参与定量结论。
+            能力依赖 {evTier.capability.missing} / {evTier.capability.total} 条、能力持有{' '}
+            {evTier.holder.missing} / {evTier.holder.total} 条、公司关系{' '}
+            {evTier.company.missing} / {evTier.company.total} 条尚未绑定 raw 原文证据链
+            （hold {evMiss.hold ?? 0} / reject {evMiss.reject ?? 0} / promote 无链{' '}
+            {evMiss.promote ?? 0} / 未结论 {evMiss.undecided ?? 0}）。
+            队列待核与复核欠账是另外两个口径，不等于原文已全部核对；未绑定证据链的关系不参与定量结论。
           </span>
         </div>
       )}

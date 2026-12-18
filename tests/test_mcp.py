@@ -382,6 +382,11 @@ class ReadTools(_McpEnv):
         self.assertTrue(payload["ok"])
         svc = StudioService(Actor("tester", ("technical", "research", "macro")))
         self.assertEqual(payload["data"], svc.status())
+        self.assertIn("evidence", payload["data"])
+        self.assertEqual(
+            set(payload["data"]["evidence"]["by_tier"]),
+            {"capability", "holder", "company"},
+        )
 
     def test_goals_are_wrapped_as_mcp_tools(self):
         _, payload = self._tool("studio_goals", {"seat": "technical"})

@@ -287,6 +287,16 @@ priority = 层权重（能力依赖 +1000 / 能力持有 +500 / 公司关系 +0�
 
 前 12 列由能力生成，后 4 列由人填；`tier` 取 `capability`（能力依赖）、`holder`（能力持有）、`company`（公司关系）。
 
+`reason` 是能力生成队列时的入队原因（`unverified` / `expired`），不是实时欠账字段：已结论行保留在队列中
+以保存 `evidence_excerpt` / `reviewer` / `decision` 等人工字段，写入不会回写 `reason`；发布快照（`queue.json`）
+对已结论行清空 `reason`，待核只认 `decision` 为空的行。三个口径互不代替：
+
+- **队列待核**：`verify_queue.decision` 为空；
+- **复核欠账**：承重目标的 `reviews` scope 覆盖缺口（见统一判断投影 summary）；
+- **原文证据链覆盖**：当前知识表中每行是否在 `evidence_links` 至少绑定一条 `raw_id` 非空的 raw 证据链，
+  按 `capability` / `holder` / `company` 分层现算，并列出缺链行的最新队列结论（hold / reject / promote 无链 / 未结论）。
+  后两者与队列待核为 0 都不等于全部判断已核对原文。
+
 `data/store.sqlite#capability_candidates`
 `cand_id, proposed_cap_id, item, kind_hint, layer_hint, max_subst, n_edges, suppliers, consumers, edge_ids, evidence, decision, capability_id, merge_into, spec, note`
 

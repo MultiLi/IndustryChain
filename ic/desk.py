@@ -589,7 +589,8 @@ def _board_lines(payload: dict) -> list[str]:
             f"  {s['expert_type']:<10} {s['specialty'] or '全域':<14} "
             f"actors={who}  待核={q['pending']} 已结论={q['concluded']} "
             f"复核欠账={q['review_debt']} 复核={q['reviews_submitted']} "
-            f"核验={q['verifications']} 目标={s['goal_count']}"
+            f"核验={q['verifications']} 原文缺口={q['evidence_missing']} "
+            f"目标={s['goal_count']}"
         )
     lines.append("")
     lines.append("机器可读：python3 -m ic.desk board --json")
@@ -882,6 +883,7 @@ def agent_manifest() -> dict:
             "pending_total": len(pending),
             "pending_by_tier": by_tier,
             "review": judgment.projection()["summary"],
+            "evidence": judgment.evidence_coverage(),
             "note": "预算按稳定性分配：能力依赖 > 能力持有 > 公司关系；公司关系按季度更新。",
         },
     }
@@ -1618,6 +1620,25 @@ def cmd_status(_a) -> int:
     lines.append(f"\n队列待核 {pending_total} 条；统一投影已结论 {js['concluded']} 条"
                  "（含 hold/reject/promote）。")
 
+    ev = proj["evidence"]
+    lines += ["", "═══ 原文证据链覆盖（evidence_links → raw 原件）═══", ""]
+    for tier in content.TIER_ORDER:
+        v = ev["by_tier"][tier]
+        miss = v["missing_by_decision"]
+        lines.append(
+            f"  {content.TIER_LABELS[tier]:<8} 已有原文链 {v['covered']:>3}/{v['total']:<3} "
+            f"缺 {v['missing']}（hold {miss['hold']} / reject {miss['reject']} / "
+            f"promote 无链 {miss['promote']} / 未结论 {miss['undecided']}）"
+        )
+    ev_total = ev["total"]
+    ev_miss = ev_total["missing_by_decision"]
+    lines.append(
+        f"  全知识层：已有原文链 {ev_total['covered']}/{ev_total['total']}，"
+        f"缺 {ev_total['missing']}（hold {ev_miss['hold']} / reject {ev_miss['reject']} / "
+        f"promote 无链 {ev_miss['promote']} / 未结论 {ev_miss['undecided']}）。"
+    )
+    lines.append("  注意：队列待核=0、复核欠账=0 是另外两个口径，不等于全部判断已核对原文。")
+
     lines += ["", "═══ 复核覆盖（承重 = core ∪ 单点候选 ∪ sole）═══", ""]
     lines.append(f"承重目标 {js['weight_bearing']} 个｜已覆盖 {js['covered']}｜"
                  f"复核欠账 {js['debt']}（每项需 ≥2 个不同 scope 且含 structural；仅警告不拦写）")
@@ -1669,6 +1690,7 @@ def cmd_status(_a) -> int:
             },
         },
         "review": js,
+        "evidence": ev,
         "candidates": {"total": len(c), "decided": len(decided),
                        "no_reason": len(no_reason),
                        "split_without_note": [r["item"] for r in split_gap]},

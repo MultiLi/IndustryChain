@@ -53,6 +53,15 @@ export async function loadDataset(): Promise<Dataset> {
         assignments: [],
       },
       slices: [],
+      evidence: {
+        by_tier: {},
+        total: {
+          total: 0,
+          covered: 0,
+          missing: 0,
+          missing_by_decision: { hold: 0, reject: 0, promote: 0, undecided: 0 },
+        },
+      },
       unattributed: {},
     }),
   ])

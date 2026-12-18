@@ -244,6 +244,16 @@ class _WriteEnv(unittest.TestCase):
                             if not (r.get("decision") or "").strip())
         self.assertEqual(sum(s["quality"]["pending"] for s in payload["slices"])
                          + payload["unattributed"]["pending"], pending_total)
+        evidence_total = sum(
+            len(tables.read_table(name))
+            for name in ("capability_edges", "capability_holders", "edges")
+        )
+        self.assertEqual(
+            sum(s["quality"]["evidence_total"] for s in payload["slices"])
+            + payload["unattributed"]["evidence_total"],
+            evidence_total,
+        )
+        self.assertEqual(payload["evidence"]["total"]["total"], evidence_total)
         self.assertTrue(all(s["goal_count"] == len(s["goals"]) == 1
                             for s in payload["slices"]))
         self.assertEqual(payload["actors"]["active_assignments"], 4)

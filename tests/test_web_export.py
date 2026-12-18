@@ -25,20 +25,26 @@ class PendingCounts(unittest.TestCase):
             db = root / "store.sqlite"
             graph = root / "graph.sqlite"
             rows = [
-                {"tier": "capability", "ref_id": "CE1", "decision": "promote"},
-                {"tier": "holder", "ref_id": "H1", "decision": "hold"},
-                {"tier": "company", "ref_id": "E2", "decision": ""},
-                {"tier": "company", "ref_id": "E3", "decision": "  "},
+                {"tier": "capability", "ref_id": "CE1", "decision": "promote",
+                 "reason": "unverified"},
+                {"tier": "holder", "ref_id": "H1", "decision": "hold",
+                 "reason": "unverified"},
+                {"tier": "company", "ref_id": "E2", "decision": "",
+                 "reason": "unverified"},
+                {"tier": "company", "ref_id": "E3", "decision": "  ",
+                 "reason": "expired"},
             ]
             with mock.patch.object(tables, "table_path", return_value=db):
                 tables.write_table("verify_queue", rows)
             con = sqlite3.connect(graph)
             try:
                 for name in ("nodes", "edge_current", "shadow_edges", "capabilities",
-                             "capability_edge_current", "capability_holders",
+                             "capability_edge_current",
                              "predictions", "assumptions", "reviews",
-                             "edges", "capability_edges"):
+                             "edges", "capability_edges", "evidence_links"):
                     con.execute(f'CREATE TABLE "{name}" (x TEXT)')
+                con.execute('CREATE TABLE "capability_holders" (id TEXT)')
+                con.execute('INSERT INTO "capability_holders" VALUES (?)', ("H9",))
                 con.execute(
                     'CREATE TABLE "state_vars" (id TEXT, date TEXT, target_type TEXT, '
                     "target_id TEXT, var TEXT, value TEXT, unit TEXT, basis TEXT, "
@@ -61,12 +67,32 @@ class PendingCounts(unittest.TestCase):
             # 已结论的能力依赖/能力持有不算待核；空白 decision 算待核。
             self.assertEqual(counts["pending_verify"], 2)
             self.assertEqual(counts["pending_verify_capability"], 0)
+            self.assertEqual(counts["evidence_total"], 1)
+            self.assertEqual(counts["evidence_covered"], 0)
+            self.assertEqual(counts["evidence_missing"], 1)
+            self.assertEqual(
+                counts["evidence_by_tier"]["holder"]["missing_by_decision"]["undecided"],
+                1,
+            )
 
             meta = json.loads(
                 (root / "web-public" / config.DATA_DIR / "meta.json").read_text(encoding="utf-8")
             )
             self.assertEqual(meta["counts"]["pending_verify"], 2)
             self.assertEqual(meta["counts"]["pending_verify_capability"], 0)
+            self.assertEqual(meta["counts"]["evidence_missing"], 1)
+            self.assertEqual(meta["counts"]["evidence_by_tier"]["holder"]["total"], 1)
+
+            # 已结论行保留在队列供修订，但发布快照不得把入队 reason 当成实时欠账。
+            queue = json.loads(
+                (root / "web-public" / config.DATA_DIR / "queue.json")
+                .read_text(encoding="utf-8")
+            )
+            by_ref = {r["ref_id"]: r for r in queue}
+            self.assertEqual(by_ref["CE1"]["reason"], "")
+            self.assertEqual(by_ref["H1"]["reason"], "")
+            self.assertEqual(by_ref["E2"]["reason"], "unverified")
+            self.assertEqual(by_ref["E3"]["reason"], "expired")
 
             # 科技观测必须随页面快照导出：页面「科技观测」与能力档案依赖它。
             vars_payload = json.loads(

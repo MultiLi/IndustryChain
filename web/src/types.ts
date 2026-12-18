@@ -88,6 +88,10 @@ export interface Meta {
     state_vars: number
     reviews: number
     review_debt: number
+    evidence_total: number
+    evidence_covered: number
+    evidence_missing: number
+    evidence_by_tier: Record<string, EvidenceCoverageTier>
   }
 }
 
@@ -389,9 +393,23 @@ export interface JudgmentSummary {
   total_reviews: number
 }
 
+/** 原文证据链覆盖：当前记录在 evidence_links 至少绑定一条 raw 证据链。 */
+export interface EvidenceCoverageTier {
+  total: number
+  covered: number
+  missing: number
+  missing_by_decision: Record<string, number>
+}
+
+export interface EvidenceCoverage {
+  by_tier: Record<string, EvidenceCoverageTier>
+  total: EvidenceCoverageTier
+}
+
 export interface Judgment {
   targets: JudgmentTarget[]
   summary: JudgmentSummary
+  evidence: EvidenceCoverage
 }
 
 export interface BoardAssignment {
@@ -412,6 +430,9 @@ export interface BoardQuality {
   verifications: number
   reviews_submitted: number
   evidence_links: number
+  evidence_total: number
+  evidence_covered: number
+  evidence_missing: number
   actions: number
 }
 
@@ -448,6 +469,7 @@ export interface BoardData {
     assignments: BoardAssignment[]
   }
   slices: BoardSlice[]
+  evidence: EvidenceCoverage
   unattributed: Record<string, number>
 }
 

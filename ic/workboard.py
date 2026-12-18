@@ -205,13 +205,17 @@ def dashboard(goals_provider=None) -> dict:
                 "verifications": 0,
                 "reviews_submitted": 0,
                 "evidence_links": 0,
+                "evidence_total": 0,
+                "evidence_covered": 0,
+                "evidence_missing": 0,
                 "actions": 0,
             },
         }
 
     unattributed = dict.fromkeys((
         "pending", "concluded", "weight_bearing", "covered", "review_debt",
-        "verifications", "reviews_submitted", "evidence_links", "actions",
+        "verifications", "reviews_submitted", "evidence_links",
+        "evidence_total", "evidence_covered", "evidence_missing", "actions",
     ), 0)
     # 非 technical 的 assigned spec 切片在 slice_keys 已加入；若 actor 在任务
     # 期间改变专长，历史动作仍按动作当时的 specialty 归到基础切片，不丢账。
@@ -287,6 +291,27 @@ def dashboard(goals_provider=None) -> dict:
         else:
             stat["quality"]["evidence_links"] += 1
 
+    # 当前记录的原文证据链覆盖（按知识层归属到切片）。与上面的历史 evidence_links
+    # 动作数、队列待核、复核欠账都是不同口径：这里只数当前行是否有 raw 链。
+    linked = {
+        (str(link.get("tier") or "").strip(), str(link.get("ref_id") or "").strip())
+        for link in data["evidence_links"]
+        if str(link.get("tier") or "").strip()
+        and str(link.get("ref_id") or "").strip()
+        and str(link.get("raw_id") or "").strip()
+    }
+    for tier, table in judgment.EVIDENCE_TIERS:
+        et = "technical" if tier == "capability" else "research"
+        for row in data.get(table, []):
+            spec = idx.row_specialty(table, row) if et == "technical" else ""
+            stat = _stat_for(stats, et, spec)
+            target = stat["quality"] if stat is not None else unattributed
+            target["evidence_total"] += 1
+            if (tier, str(row.get("id") or "").strip()) in linked:
+                target["evidence_covered"] += 1
+            else:
+                target["evidence_missing"] += 1
+
     # 历史 reviews 没有 actor_actions：按 scope / actor_id / 专长兼容归位。
     # 新 review 已由 actor_actions 精确计入，legacy 只补差额（reviews 追加序）。
     action_reviews = sum(1 for a in data["actor_actions"] if a.get("action") == "review")
@@ -353,5 +378,6 @@ def dashboard(goals_provider=None) -> dict:
             "assignments": roster_rows,
         },
         "slices": out_slices,
+        "evidence": judgment.evidence_coverage(data),
         "unattributed": unattributed,
     }

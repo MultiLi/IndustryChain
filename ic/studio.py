@@ -192,6 +192,7 @@ class StudioService:
                 },
             },
             "review": js,
+            "evidence": proj["evidence"],
             "candidates": {
                 "total": len(c),
                 "decided": len(decided),

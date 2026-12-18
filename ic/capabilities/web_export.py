@@ -36,17 +36,28 @@ def run(ctx) -> dict:
         raw = {
             name: [dict(r) for r in con.execute(f'SELECT * FROM "{name}"')]
             for name in ("edges", "capability_edges", "capability_holders",
-                         "capabilities", "reviews")
+                         "capabilities", "reviews", "evidence_links")
         }
     finally:
         con.close()
 
-    queue = tables.read_table("verify_queue")
+    queue_raw = tables.read_table("verify_queue")
+    # 队列保留已结论行以保存人工字段（摘录/复核人/decision），但 reason 是生成队列时
+    # 的入队原因：写入后不会回写 reason，63 条已 promote 且有 raw 链的行仍带
+    # reason=unverified。发布的队列快照把已结论行的 reason 清空，避免被当成实时欠账；
+    # 待核仍只认 decision 为空的行（与统一判断投影同口径）。
+    queue = []
+    for row in queue_raw:
+        item = dict(row)
+        if (item.get("decision") or "").strip():
+            item["reason"] = ""
+        queue.append(item)
     # 队列在 work/（策展区），已结论的行只有 make data 才会清掉——核验写回只重建
     # 派生库与页面产物。待核只认 decision 为空的行，与统一判断投影同口径。
     pending = [r for r in queue if not (r.get("decision") or "").strip()]
-    raw["_queue"] = queue
+    raw["_queue"] = queue_raw
     review_view = judgment.projection(raw)
+    evidence = review_view["evidence"]
 
     _dump("nodes", nodes)
     _dump("edges", edges)
@@ -95,6 +106,10 @@ def run(ctx) -> dict:
         "state_vars": len(state_vars),
         "reviews": len(reviews),
         "review_debt": review_view["summary"]["debt"],
+        "evidence_total": evidence["total"]["total"],
+        "evidence_covered": evidence["total"]["covered"],
+        "evidence_missing": evidence["total"]["missing"],
+        "evidence_by_tier": evidence["by_tier"],
     }
     _dump("meta", {
         "built_at": datetime.now(UTC).astimezone().isoformat(timespec="seconds"),
@@ -112,4 +127,14 @@ def run(ctx) -> dict:
         )
     if counts["capabilities"] == 0:
         ctx.note("能力依赖为空：所有关系仍挂在公司上，没有物理层骨架")
+    if counts["evidence_missing"] > 0:
+        ev = counts["evidence_by_tier"]
+        ctx.note(
+            f"原文证据链缺口 {counts['evidence_missing']} 条"
+            f"（能力依赖 {ev['capability']['missing']}／能力持有 {ev['holder']['missing']}／"
+            f"公司关系 {ev['company']['missing']}；hold "
+            f"{evidence['total']['missing_by_decision']['hold']} · reject "
+            f"{evidence['total']['missing_by_decision']['reject']}）。"
+            "队列待核与复核欠账是另外两个口径，不等于原文已全部核对。"
+        )
     return counts

@@ -144,7 +144,7 @@ agent 通过 MCP 工具工作；人用同一服务的前端阅读/操作。内�
 
 | 工具 | 说明 |
 |---|---|
-| `studio_status` | 统一判断投影：核验进度、复核覆盖/欠账、候选判决、空列缺口 |
+| `studio_status` | 统一判断投影：核验进度、复核覆盖/欠账、原文证据链覆盖、候选判决、空列缺口 |
 | `studio_goals` | 按席位/专长切片给目标、实时缺口与建议工具（`seat` 可 `all`，可选 `specialty`；返回当前 principal 的 actor 指派） |
 | `studio_board` | 协作质量看板：actor 指派 + 按 `(domain, expert_type, specialty)` 切片的 goals 与质量指标；可选 `seat`/`specialty` 过滤 |
 | `studio_next` | 按核验预算排序的待办（`limit`、可选 `seat`） |
