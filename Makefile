@@ -145,8 +145,12 @@ sandbox-prune:  ## 清理已合入 main 的 feature 沙盒
 
 # ---------------------------------------------------------------- 交付（本地 CD）
 
-cd:  ## 本地 CD：校验 GitHub CI 绿 → 备份 → 只读构建冒烟 → 切换 → 重启 → 健康检查
-	@$(PY) tools/cd.py
+cd:  ## 本地 CD：校验 CI → 备份 → 只读构建 → 切换 → 重启（服务沿用现模式；ALLOW_PROD_WRITE=1 可写）
+	@if [ "$(origin ALLOW_PROD_WRITE)" != "file" ]; then \
+		IC_CD_ALLOW_PROD_WRITE="$(ALLOW_PROD_WRITE)" $(PY) tools/cd.py; \
+	else \
+		$(PY) tools/cd.py; \
+	fi
 
 # ---------------------------------------------------------------- 内容工作台
 
