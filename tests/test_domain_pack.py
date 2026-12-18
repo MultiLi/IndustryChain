@@ -275,12 +275,12 @@ class SecondDomainPackRunsWithoutCodeChanges(unittest.TestCase):
         ]
         py = sys.executable
         ok = _run([py, "-m", "ic.desk", "append", "state_vars", "--seat", "research",
-                   "--col", "id", "SV002", *common], self.env)
+                   "--actor", "research-1", "--col", "id", "SV002", *common], self.env)
         self.assertTrue(json.loads(ok.stdout)["ok"])
 
         denied = subprocess.run(
             [py, "-m", "ic.desk", "append", "state_vars", "--seat", "technical",
-             "--col", "id", "SV003", *common],
+             "--actor", "ci-technical", "--col", "id", "SV003", *common],
             cwd=ROOT, env=self.env, capture_output=True, text=True, check=False,
         )
         self.assertNotEqual(denied.returncode, 0, "technical 不应能写归 research 的 backlog 变量")
@@ -299,6 +299,11 @@ class SecondDomainPackRunsWithoutCodeChanges(unittest.TestCase):
         self.assertIn("tech.capability_definition",
                       {c["id"] for c in data["expert_registry"]["profiles"]["technical"]["competencies"]})
         self.assertEqual(data["specialties"], ["biotech", "api", "cmo", "fill_finish", "clinical"])
+        self.assertTrue(data["playbooks"]["technical"]["global"].endswith(
+            "experts/technical/playbook.md"))
+        self.assertEqual(data["playbooks"]["technical"]["domain"], "",
+                         "合成包没有领域 playbook 时应回退全局通用 playbook")
+        self.assertEqual(data["actor_control_plane"]["file"], "work/actors.json")
 
     def test_runlog_records_domain_and_pack_fingerprint(self):
         runs = (self.base / "runs" / "runs.jsonl").read_text(encoding="utf-8").splitlines()
@@ -307,6 +312,15 @@ class SecondDomainPackRunsWithoutCodeChanges(unittest.TestCase):
         self.assertTrue(all(r["domain"] == PACK_ID for r in recs))
         self.assertTrue(all(len(r["pack"]) == 16 for r in recs))
         self.assertTrue(all(len(r["experts"]) == 16 for r in recs))
+        self.assertTrue(all(len(r["actors"]) == 16 for r in recs))
+
+    def test_board_export_slices_catalog_with_fixture_pack(self):
+        board = self._json("board.json")
+        self.assertEqual(board["domain"]["id"], PACK_ID)
+        self.assertTrue(all(s["domain"] == PACK_ID for s in board["slices"]))
+        self.assertEqual({s["specialty"] for s in board["slices"]
+                          if s["expert_type"] == "technical"},
+                         {"biotech", "api", "cmo", "fill_finish", "clinical"})
 
 
 if __name__ == "__main__":

@@ -24,6 +24,14 @@ FORBIDDEN_LOCAL = ("/Users/", "/home/", "~" + "/WorkBuddy")
 
 
 class EntryDocsStayConcise(unittest.TestCase):
+    def test_readme_frames_the_engine_not_the_default_domain(self):
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        title = text.splitlines()[0]
+        self.assertIn("可配置", title)
+        self.assertNotIn("AI 算力", title)
+        self.assertIn("内核不含具体产业", text)
+        self.assertIn("domains/<domain>/", text)
+
     def test_readme_is_an_entry_not_a_manual(self):
         lines = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
         self.assertLessEqual(len(lines), 160, "README 应收敛为概览与导航；细则放到 docs/")

@@ -93,9 +93,9 @@ export default function ObservationsView({
     <div className="learn-library obs-page">
       <section className="learn-hero card">
         <div className="learn-hero-copy">
-          <div className="learn-kicker">OBSERVE · 科技观测</div>
-          <h2>技术路线不是口号：看产能、良率、交期与承重假设</h2>
-          <p>状态观测记录能改变判断的科技与产业指标——投片、位元、裸片、堆栈各有口径，分列保留、不合并、不取平均；承重假设写明它在什么情况下会被推翻，可证伪预测写明判定口径与证伪条件。这里只做原样呈现与归组，不改写专家结论。</p>
+          <div className="learn-kicker">OBSERVE · 状态观测</div>
+          <h2>用观测更新判断：先看口径，再看变化与承重假设</h2>
+          <p>状态观测记录能改变判断的指标与状态——不同口径分列保留、不合并、不取平均；承重假设写明它在什么情况下会被推翻，可证伪预测写明判定口径与证伪条件。这里只做原样呈现与归组，不改写专家结论。</p>
           <div className="learn-hero-stats">
             <span>
               <b>{data.stateVars.length}</b>条状态观测
@@ -126,7 +126,7 @@ export default function ObservationsView({
           className="input"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="搜一条观测或假设：良率、投片、HBM、混合键合、交期、电力…"
+          placeholder="搜一条观测或假设：目标、指标、口径或来源…"
         />
         <div className="chips">
           {(['all', 'capability', 'node'] as const).map((s) => (

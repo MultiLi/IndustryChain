@@ -194,6 +194,9 @@ MARTS_DB = MARTS / "marts.sqlite"
 # 派生图缓存：由 STORE_DB 重建，可随时删除。
 DB = DERIVED / "graph.sqlite"
 RUNLOG = RUNS / "runs.jsonl"
+# 运行期 actor 指派控制面（数据根内、随环境隔离；不是仓内契约）。
+# 写入口在 ic/actors.py，与判断资产同受 prod 只读守卫与备份保护。
+ACTORS_FILE = WORK / "actors.json"
 
 # 备份根：**跨环境共享**，不在 <env>/ 下。prod 的判断资产要能被单独留存，
 # 且 test 的实验备份不该混进 prod 的恢复序列。

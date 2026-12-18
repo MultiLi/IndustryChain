@@ -22,6 +22,8 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
     raw: '',
     evidence_excerpt: '',
     reviewer: '',
+    actor: '',
+    specialty: '',
     decision: 'hold',
     seat: 'research',
   })
@@ -80,6 +82,8 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
       raw: '',
       evidence_excerpt: r.evidence_excerpt,
       reviewer: r.reviewer,
+      actor: '',
+      specialty: '',
       decision: r.decision || 'hold',
       seat: r.tier === 'capability' ? 'technical' : 'research',
     })
@@ -103,6 +107,8 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
       raw: draft.raw.trim(),
       evidence_excerpt: draft.evidence_excerpt,
       reviewer: draft.reviewer,
+      actor: draft.actor.trim(),
+      specialty: draft.specialty.trim(),
       decision: draft.decision as 'promote' | 'reject' | 'hold',
     })
     setBusy(false)
@@ -326,6 +332,24 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
                             disabled={!local}
                             value={draft.reviewer}
                             onChange={(e) => setDraft({ ...draft, reviewer: e.target.value })}
+                          />
+                        </label>
+                        <label className="field">
+                          <span>运行期 actor_id（由管理员在 work/actors.json 指派）</span>
+                          <input
+                            disabled={!local}
+                            value={draft.actor}
+                            placeholder="research-1 / tech-1 …"
+                            onChange={(e) => setDraft({ ...draft, actor: e.target.value })}
+                          />
+                        </label>
+                        <label className="field">
+                          <span>专长 specialty（actor 有多个专长时必填）</span>
+                          <input
+                            disabled={!local}
+                            value={draft.specialty}
+                            placeholder="foundry / memory …"
+                            onChange={(e) => setDraft({ ...draft, specialty: e.target.value })}
                           />
                         </label>
                         <label className="field">

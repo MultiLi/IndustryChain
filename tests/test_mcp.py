@@ -139,7 +139,7 @@ class _McpEnv(unittest.TestCase):
     def _capture_text(self, text: str, name: str = "source.txt") -> str:
         p = self.dir / name
         p.write_text(text, encoding="utf-8")
-        return raw.capture_file(str(p), "research")["id"]
+        return raw.capture_file(str(p), "research", actor="research-1")["id"]
 
 
 class ConfigLoading(_McpEnv):
@@ -331,6 +331,7 @@ class ProtocolAndAuth(_McpEnv):
         self.assertEqual(len(names), len(set(names)))
         expected = {
             "studio_status", "studio_goals", "studio_next", "studio_reviewable",
+            "studio_board",
             "studio_show", "studio_state", "studio_guide", "studio_records",
             "studio_raw_list", "studio_raw_text", "studio_capture", "studio_verify",
             "studio_verify_batch", "studio_review", "studio_set", "studio_append",
@@ -396,6 +397,13 @@ class ReadTools(_McpEnv):
         names = {cmd for g in review["data"]["goals"] for cmd in g["commands"]}
         self.assertIn("studio_review", names)
         self.assertNotIn("studio_verify", names)
+
+        _, board = self._tool("studio_board", {"seat": "technical", "specialty": "memory"})
+        bdata = board["data"]
+        self.assertEqual(len(bdata["slices"]), 1)
+        self.assertEqual(bdata["slices"][0]["specialty"], "memory")
+        self.assertEqual(bdata["slices"][0]["expert_type"], "technical")
+        self.assertTrue(bdata["unattributed"])
 
     def test_next_show_guide_records(self):
         _, payload = self._tool("studio_next", {"limit": 2})
@@ -471,6 +479,44 @@ class ReadTools(_McpEnv):
 
 
 class WriteTools(_McpEnv):
+    def test_review_requires_independent_authenticated_actor(self):
+        ref = self._pending_company()
+        result, held = self._tool("studio_verify", {
+            "ref_id": ref, "tier": "company", "decision": "hold",
+            "reviewer": "核验人A", "seat": "research",
+        })
+        self.assertFalse(result["isError"], held)
+        result, same_actor = self._tool("studio_review", {
+            "ref_id": ref, "tier": "company", "scope": "structural",
+            "verdict": "uphold", "reason": "自复核", "seat": "macro",
+        })
+        self.assertTrue(result["isError"], same_actor)
+        self.assertEqual(same_actor["error"]["code"], "CONTENT_REJECTED")
+        self.assertIn("不得是原结论作者", same_actor["error"]["message"])
+        self.assertEqual(tables.read_table("reviews"), [])
+
+        self._use_server(McpConfig(
+            token=TOKEN, allowed_seats=("technical", "research", "macro"),
+            principal="reviewer",
+        ))
+        result, independent = self._tool("studio_review", {
+            "ref_id": ref, "tier": "company", "scope": "structural",
+            "verdict": "uphold", "reason": "结构自洽", "seat": "macro",
+        })
+        self.assertFalse(result["isError"], independent)
+        self.assertEqual(tables.read_table("reviews")[-1]["reviewer"], "reviewer")
+
+        self._use_server(McpConfig(
+            token=TOKEN, allowed_seats=("research",), principal="unregistered-actor",
+        ))
+        result, ghost = self._tool("studio_verify", {
+            "ref_id": self._pending_company(), "tier": "company", "decision": "hold",
+            "reviewer": "Ghost", "seat": "research",
+        })
+        self.assertTrue(result["isError"], ghost)
+        self.assertEqual(ghost["error"]["code"], "CONTENT_REJECTED")
+        self.assertIn("尚未", ghost["error"]["message"])
+
     def test_capture_verify_and_publish_semantics(self):
         source = self.dir / "disclosure.txt"
         source.write_text("年报原文：NVIDIA 依赖 TSMC 制造绝大部分晶圆。", encoding="utf-8")
@@ -552,7 +598,7 @@ class WriteTools(_McpEnv):
             cand_id = cands[0]["cand_id"]
             result, decided = self._tool("studio_decide", {
                 "cand_id": cand_id, "decision": "reject",
-                "note": "不构成独立能力", "seat": "technical",
+                "note": "不构成独立能力", "seat": "technical", "specialty": "memory",
             })
             self.assertFalse(result["isError"], decided)
             row_c = next(r for r in tables.read_table("capability_candidates")
@@ -566,6 +612,11 @@ class WriteTools(_McpEnv):
             "reviewer": "核验人A", "seat": "research",
         })
         self.assertFalse(result["isError"], held)
+        # 独立复核必须换 actor（MCP 由凭证 principal 绑定）：切到 reviewer 凭证
+        self._use_server(McpConfig(
+            token=TOKEN, allowed_seats=("technical", "research", "macro"),
+            principal="reviewer",
+        ))
         result, ok_review = self._tool("studio_review", {
             "ref_id": ref, "tier": "company", "scope": "structural",
             "verdict": "uphold", "reason": "结构自洽", "seat": "macro",
@@ -573,7 +624,7 @@ class WriteTools(_McpEnv):
         self.assertFalse(result["isError"], ok_review)
         reviews = tables.read_table("reviews")
         self.assertEqual(reviews[-1]["scope"], "structural")
-        self.assertEqual(reviews[-1]["reviewer"], "tester", "reviewer 缺省应绑定主体")
+        self.assertEqual(reviews[-1]["reviewer"], "reviewer", "reviewer 缺省应绑定主体")
 
         result, bad_review = self._tool("studio_review", {
             "ref_id": ref, "tier": "company", "scope": "structural",

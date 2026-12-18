@@ -394,6 +394,63 @@ export interface Judgment {
   summary: JudgmentSummary
 }
 
+export interface BoardAssignment {
+  actor_id: string
+  expert_type: string
+  domain: string
+  specialties: string[]
+  active: boolean
+  profile_version: number
+}
+
+export interface BoardQuality {
+  pending: number
+  concluded: number
+  weight_bearing: number
+  covered: number
+  review_debt: number
+  verifications: number
+  reviews_submitted: number
+  evidence_links: number
+  actions: number
+}
+
+export interface BoardGoal {
+  goal_id: string
+  goal: string
+  seat: string
+  expert_type?: string
+  specialty?: string
+  gap: number | null
+  gap_unit: string
+  done_when?: string
+  not_this?: string
+}
+
+export interface BoardSlice {
+  domain: string
+  expert_type: string
+  specialty: string
+  actors: string[]
+  goal_count: number
+  goals: BoardGoal[]
+  quality: BoardQuality
+}
+
+export interface BoardData {
+  domain: { id: string; name: string; description: string }
+  expert_types: { id: string; name: string; version: number }[]
+  actors: {
+    control_file: string
+    fingerprint: string
+    total_assignments: number
+    active_assignments: number
+    assignments: BoardAssignment[]
+  }
+  slices: BoardSlice[]
+  unattributed: Record<string, number>
+}
+
 /**
  * 人读文档：半导体技术与行业说明。
  * 正文是 Markdown 原文，frontmatter 字段由 docs.export 解析后平铺到这里。
@@ -415,7 +472,7 @@ export interface Doc {
  *   总览（读者入口）→ 关键技术（能力依赖里的技术与科技信息）→ 依赖网络（结构）
  *   → 核验（工作）→ 体系（承载的知识体系与信息网络）→ 工作台（自身能力与排活规则）。
  */
-export type Area = 'overview' | 'tech' | 'network' | 'verify' | 'system' | 'workbench'
+export type Area = 'overview' | 'tech' | 'network' | 'verify' | 'board' | 'system' | 'workbench'
 
 export interface Dataset {
   nodes: Node[]
@@ -435,6 +492,7 @@ export interface Dataset {
   reviews: Review[]
   judgment: Judgment
   evidence: EvidenceData
+  board: BoardData
 }
 
 /**
@@ -447,6 +505,15 @@ export function label(fw: Framework, group: string, value: string): string {
 
 export function substMeaning(fw: Framework, level: number | string): string {
   return fw.subst_meaning[String(level)] ?? ''
+}
+
+/** 层级中文名来自领域包；不要在前端写死“科技观测”等某个产业措辞。 */
+export function tierName(fw: Framework, id: string, fallback = ''): string {
+  return fw.tiers.find((t) => t.id === id)?.name ?? (fallback || id)
+}
+
+export function enumKeys(fw: Framework, group: string): string[] {
+  return Object.keys(fw.enum_labels[group] ?? {})
 }
 
 /** 层级展示顺序来自真源，前端不再自己排。 */

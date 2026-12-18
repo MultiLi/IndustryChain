@@ -43,6 +43,8 @@
 标准循环：`studio_goals` → `studio_next`／`studio_show` → 检索原文 → `studio_capture` →
 `studio_verify`（`decision=promote`）→ 自动发布。内容侧对外只经 Studio 前端或 MCP 工具；
 写工具显式带 `seat`（`technical|research|macro`），并受 MCP 凭证席位授权 + 领域席位矩阵双重校验。
+MCP 凭证的 `principal` 即运行期 `actor_id`，还必须在当前环境 `work/actors.json` 有 active 指派；
+多专长 actor 必须显式 `specialty`。有效权限 = 凭证席位 ∩ actor 指派 ∩ 专家 profile × 领域职责。
 工具 schema、字段归属与示例见对应 skill、MCP `tools/list` 与 [docs/MCP.md](docs/MCP.md)。
 
 - **先有原件再有结论。** `studio_verify` 的 `promote`（含 `revise=true`）必须带 `raw` 与能在该原件
@@ -54,6 +56,8 @@
 - **复核只追加。** 复核前走 `studio_reviewable` 盲态任务，不要调用 `studio_show`（或按目标 row 翻
   `studio_records`/原摘录）偷看原 verdict／note／摘录；不同意用 `studio_review` 的 `verdict=challenge`，
   绝不改原结论、原核验人或原摘录。
+- **复核人 ≠ 作者。** `studio_review` 拒绝 actor_id 或 reviewer 标识等于目标结论作者的提交；
+  独立复核必须换另一个已认证 actor 凭证（MCP principal）；原结论只能由作者席重验修订。
 - **scope 资格固定。** `evidence`：技术／行研兼任；`technical`：仅技术且必须 `specialty`
   （CLI 兼容别名 `--domain`）；`structural`：仅宏观，专长可空。承重点（core ∪ 单点候选 ∪ sole）需要 ≥2 个不同 scope
   且含至少 1 条 `structural`；覆盖不足只记 warning／欠账，不拦写。
@@ -73,6 +77,9 @@
 - `graphops` 必须是纯函数；run log 单写者；读写策展数据必须经 `store`／`tables`。
 - `PUBLISH_CHAIN` 只能包含输出落在派生区的能力。
 - 专家定义只在 `experts/`，领域归属只在 `domains/<domain>/responsibilities.json`；生效矩阵由 `ic/seats.py` 编译，代码不得另抄一份。
+- 运行期 actor 指派只在数据根 `work/actors.json`（`ic/actors.py` 校验、CLI `ic.desk actors` 管理），不入 git；
+  每次写回落 `actor_actions`（actor + profile 版本）。架构/运维管理指派，内容席位不改控制面。
+- 全局 `experts/` 不含领域事实；领域战术与检索来源在 `domains/<domain>/playbooks/`、`sources.toml`（可缺省回退全局）。
 - 改口径或领域包时同步 `docs/COLLAB.md`、[docs/DOMAIN.md](docs/DOMAIN.md)、[docs/EXPERTS.md](docs/EXPERTS.md)、`domains/<domain>/` 与测试；改专家类型时同步 `experts/` 与版本钉住。
 
 ### 开发与交付闭环

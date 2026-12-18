@@ -41,7 +41,7 @@ class _TempEnv(unittest.TestCase):
         """把一段文本作为「原件」捕获进临时 raw/，返回 raw id。"""
         p = self.dir / name
         p.write_text(text, encoding="utf-8")
-        return raw.capture_file(str(p), "research")["id"]
+        return raw.capture_file(str(p), "research", actor="research-1")["id"]
 
     def pending_company(self) -> str:
         row = next(r for r in self.queue if r.get("tier") == "company"
@@ -59,7 +59,7 @@ class VerifyRevision(_TempEnv):
         ref = self.pending_company()
         rid = self.capture_text("第一次原文摘录\n第二次原文摘录")
         content.verify("company", ref, "promote", "第一次原文摘录", "核验人A",
-                       seat="research", raw_id=rid)
+                       seat="research", raw_id=rid, actor="research-1")
         row = next(r for r in tables.read_table("edges") if r["id"] == ref)
         self.assertIn("第一次原文摘录", row["note"])
         self.assertIn(f"raw {rid}", row["note"])
@@ -67,13 +67,13 @@ class VerifyRevision(_TempEnv):
 
         with self.assertRaises(content.ContentError) as ctx:
             content.verify("company", ref, "promote", "第二次原文摘录", "核验人B",
-                           seat="research", raw_id=rid)
+                           seat="research", raw_id=rid, actor="research-2")
         self.assertIn("--revise", str(ctx.exception))
         row2 = next(r for r in tables.read_table("edges") if r["id"] == ref)
         self.assertEqual(row2["note"], row["note"], "被拒的重复核验不能改 note")
 
         content.verify("company", ref, "promote", "第二次原文摘录", "核验人B",
-                       seat="research", revise=True, raw_id=rid)
+                       seat="research", revise=True, raw_id=rid, actor="research-2")
         row3 = next(r for r in tables.read_table("edges") if r["id"] == ref)
         self.assertIn("第一次原文摘录", row3["note"])
         self.assertIn("第二次原文摘录", row3["note"])
@@ -86,11 +86,12 @@ class VerifyRevision(_TempEnv):
     def test_promoted_cannot_be_downgraded_via_verify(self):
         ref = self.pending_company()
         rid = self.capture_text("原文\n新证据")
-        content.verify("company", ref, "promote", "原文", "核验人A", seat="research", raw_id=rid)
+        content.verify("company", ref, "promote", "原文", "核验人A", seat="research",
+                       raw_id=rid, actor="research-1")
         for decision in ("hold", "reject"):
             with self.assertRaises(content.ContentError) as ctx:
                 content.verify("company", ref, decision, "新证据", "核验人B",
-                               seat="research", revise=True)
+                               seat="research", revise=True, actor="research-2")
             self.assertIn("不能经 verify 改成", str(ctx.exception))
 
     def test_wrong_seat_cannot_verify(self):
@@ -114,7 +115,8 @@ class RawEvidenceGate(_TempEnv):
         before = self._pending_row(ref)
         links_before = tables.read_table("evidence_links")
         with self.assertRaises(content.ContentError) as ctx:
-            content.verify("company", ref, "promote", "原文摘录", "核验人A", seat="research")
+            content.verify("company", ref, "promote", "原文摘录", "核验人A", seat="research",
+                           actor="research-1")
         self.assertIn("raw", str(ctx.exception))
         self.assertIn("capture", str(ctx.exception))
         self.assertEqual(self._pending_row(ref), before, "被拒的 promote 不得改判断")
@@ -125,7 +127,7 @@ class RawEvidenceGate(_TempEnv):
         before = self._pending_row(ref)
         with self.assertRaises(content.ContentError) as ctx:
             content.verify("company", ref, "promote", "原文摘录", "核验人A",
-                           seat="research", raw_id="R-0000000000000000")
+                           seat="research", raw_id="R-0000000000000000", actor="research-1")
         self.assertIn("不存在", str(ctx.exception))
         self.assertEqual(self._pending_row(ref), before)
 
@@ -136,7 +138,7 @@ class RawEvidenceGate(_TempEnv):
         links_before = tables.read_table("evidence_links")
         with self.assertRaises(content.ContentError) as ctx:
             content.verify("company", ref, "promote", "TSMC manufactures some of our wafers",
-                           "核验人A", seat="research", raw_id=rid)
+                           "核验人A", seat="research", raw_id=rid, actor="research-1")
         self.assertIn("找不到", str(ctx.exception))
         self.assertEqual(self._pending_row(ref), before, "摘录对不上时不得升级")
         self.assertEqual(tables.read_table("evidence_links"), links_before)
@@ -145,7 +147,7 @@ class RawEvidenceGate(_TempEnv):
         ref = self.pending_company()
         rid = self.capture_text("披露原文：NVIDIA 依赖 TSMC 制造绝大部分晶圆。")
         content.verify("company", ref, "promote", "NVIDIA 依赖 TSMC 制造绝大部分晶圆",
-                       "核验人A", seat="research", raw_id=rid)
+                       "核验人A", seat="research", raw_id=rid, actor="research-1")
         row = self._pending_row(ref)
         self.assertEqual(row["last_verified"], content.date.today().isoformat())
         self.assertIn(rid, row["note"])
@@ -160,7 +162,8 @@ class RawEvidenceGate(_TempEnv):
     def test_hold_still_works_without_raw(self):
         ref = self.pending_company()
         before = tables.read_table("evidence_links")
-        msg = content.verify("company", ref, "hold", "", "核验人A", seat="research")
+        msg = content.verify("company", ref, "hold", "", "核验人A", seat="research",
+                             actor="research-1")
         self.assertIn("暂缓", msg)
         self.assertEqual(tables.read_table("evidence_links"), before)
 
@@ -170,6 +173,7 @@ class RawEvidenceGate(_TempEnv):
         results = content.verify_batch([{
             "ref_id": ref, "tier": "company", "decision": "promote", "raw": rid,
             "excerpt": "HBM3E 已向主要客户量产出货", "reviewer": "核验人A",
+            "actor": "research-1",
         }], default_seat="research")
         self.assertTrue(results[0]["ok"], results[0].get("error"))
         links = [x for x in tables.read_table("evidence_links") if x["ref_id"] == ref]
@@ -179,7 +183,7 @@ class RawEvidenceGate(_TempEnv):
         ref = self.pending_company()
         results = content.verify_batch([{
             "ref_id": ref, "tier": "company", "decision": "promote",
-            "excerpt": "原文摘录", "reviewer": "核验人A",
+            "excerpt": "原文摘录", "reviewer": "核验人A", "actor": "research-1",
         }], default_seat="research")
         self.assertFalse(results[0]["ok"])
         self.assertIn("raw", results[0]["error"])

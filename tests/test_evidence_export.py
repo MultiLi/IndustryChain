@@ -48,7 +48,8 @@ class _Env(unittest.TestCase):
     def capture(self, name: str, content: bytes | str, seat: str = "research") -> str:
         p = self.dir / name
         p.write_bytes(content.encode("utf-8") if isinstance(content, str) else content)
-        return raw.capture_file(str(p), seat)["id"]
+        actor = "ci-technical" if seat == "technical" else "research-1"
+        return raw.capture_file(str(p), seat, actor=actor)["id"]
 
     def payload(self) -> dict:
         return json.loads((self.web_root / config.DATA_DIR / "evidence.json").read_text("utf-8"))

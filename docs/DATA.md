@@ -271,6 +271,15 @@ priority = 层权重（能力依赖 +1000 / 能力持有 +500 / 公司关系 +0�
 - `reviews` 不可 amend，也不允许通过通用 `append` 写入；复核覆盖与欠账由统一判断投影现算，
   `graph.validate` 的复核欠账只出 warning，不拦写。
 
+`data/store.sqlite#actor_actions`（append-only，运行期归因审计）
+`recorded_at, action, actor_id, expert_type, domain, specialty, profile_version, expert_registry_version, tier, ref_id`
+
+- 每次成功写回（`capture` / `verify` / `review` / `set` / `append` / `add` / `amend` / `decide`）
+  追加一行；`actor_id` 与当前专家 `profile_version`、`expert_registry_version` 一起落库，历史结论可解释。
+- 与 `<数据根>/<env>/work/actors.json` 的运行期指派配套；MCP 入口的 `actor_id` 就是已认证 `principal`。
+  判断字段本身不新增/不覆盖任何审计列；`review` 另强制复核人 actor_id 与 reviewer 标识均不等于目标作者，
+  否则在任何写盘前拒绝。`runs.jsonl` 每条记录另带 `experts`、`actors` 内容指纹。
+
 ### 协作队列
 
 `data/store.sqlite#verify_queue`

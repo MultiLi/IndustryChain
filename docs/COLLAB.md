@@ -6,7 +6,8 @@
 可执行的权限由两层仓内契约编译：全局专家类型注册表 `experts/`（方法、动作、复核资格、competency 与通用 playbook）
 与领域职责 `domains/<domain>/responsibilities.json`（判断槽位 → 专家类型 + competency、专长列表），
 由 `ic/seats.py` 供内容工作台与校验消费。领域与专家类型是 M:N：领域只引用专家，不复制专家定义；
-维护规则见 [EXPERTS.md](EXPERTS.md)。运行期 actor 指派（谁以哪类专家身份服务哪个领域）是后续控制面。
+维护规则见 [EXPERTS.md](EXPERTS.md)。运行期 actor 指派（谁以哪类专家身份服务哪个领域/专长）在数据根
+`work/actors.json`，由 `ic/actors.py` 校验并记入 `actor_actions`（见 [EXPERTS.md](EXPERTS.md)）。
 内容侧对外只经 Studio 前端或服务端 MCP 工具（`studio_*`）；两者共用 `ic/studio.py` 应用层与
 `ic/content.py` 写回语义，协议与凭证见 [MCP.md](MCP.md)。
 原则与矩阵必须一致：改分工先改本文件，再改契约并跑门禁。席位权限不以职级划分，也没有上级覆盖下级结论的通道。
@@ -26,7 +27,10 @@
 - **架构不拆席**：产品、架构、前端与后端研发由同一个一体化角色负责；代码、领域包、口径与能力实现归它，内容判断与数据行不归它。
 - **复核不是独立席位**：同领域专家换盲态上下文、按封闭清单独立再取证。技术专家可做 `technical` 复核，宏观研究者只做 `structural` 复核。
 - **一手核对不是独立席位**：它是可兼任动作，由能读原文的技术或行研专家执行 `review --scope evidence`。宏观研究者不得做 `evidence` / `technical` 复核。
-- **席位必须显式声明**：内容写命令用 `--seat technical|research|macro` 或环境变量 `IC_SEAT`；服务端另按席位校验字段与动作归属。身份是自报标识，用于防误用与追溯，不是身份认证或安全边界。
+- **席位与 actor 必须声明**：MCP 写工具显式传 `seat`，凭证 `principal` 绑定为 `actor_id`；CLI 用
+  `--seat`/`--actor`（或 `IC_SEAT`/`IC_ACTOR`），网页写表单显式填 `actor`。MCP 凭证先限制可写席位，
+  运行期 actor 指派再限定 expert_type/domain/specialties，最后按专家 profile × 领域职责校验字段与动作。
+  本地 CLI/网页的 actor 是自报标识，用于防误用与追溯，不是身份认证或安全边界。
 
 ## 知识层命名
 
@@ -96,6 +100,8 @@
 
 - **共享 base**：口径、定义、字段规范、其他已核结论与证据。
 - **隔离 thinking**：不先看原核验人的 `verdict`、`note`、证据摘录或复核理由。`reviewable --seat <席位>` 只返回对象、承重原因、已有 scope 与缺失 scope；开始复核时不要调用 `show <ref_id>` 查看原判断，也不要把 `show` 的输出交给复核上下文。
+- **复核人 ≠ 作者**：`review` 拒绝 actor_id 或 reviewer 显示标识等于该目标任一结论作者的提交；
+  独立复核须换一个已认证 actor 凭证（MCP principal）或不同 actor 标识，原结论与 reviewer 字段不改。
 - 提交 `review` 后才对照原判断，说明维持或质疑的原因。`review` 自动触发派生产物重建，使复核记录与欠账状态可见。
 - `review` 只接受真实存在且已有结论的条目；派生承重候选（单点候选、sole）属于待复核判断，也可先进入复核投影。
 
@@ -174,8 +180,9 @@ B3 的完成判据要硬：`role=primary` 这类标签在没有份额时是**不
 原则要落成可执行校验，不靠人记：
 
 1. 权限唯一来源是 `experts/<type>/profile.toml`（全局专家类型）与 `domains/<domain>/responsibilities.json`（领域职责，引用专家 id + competency）；`ic/seats.py` 编译生效矩阵并校验表／字段／条件归属（`state_vars.var`、`predictions.tier_basis`、`assumptions.tier`）与核验／复核资格。`ic/content.py`、`ic/studio.py`、`ic/mcp.py` 与 `ic/desk.py` 不另维护一份权限表。
-2. 写命令必须显式声明内容席位：MCP 写工具带 `seat`，CLI 用 `--seat` 或 `IC_SEAT`；MCP 凭证还须被授予该席位，非法席位、越权字段、越权 scope、缺省 `specialty`（CLI 旧名 `--domain`）的 `technical` 复核都直接拒绝。
-3. `reviews` 记录 `tier`、`scope`、`reviewer`、`reviewer_domain`（历史存储列名，语义是专长 specialty；`technical` 必填，`structural` 可空）等字段；`review` 只追加一行，不能修改任何判断字段。
+2. 写命令必须声明 `seat` 与运行期 `actor`（MCP 由凭证绑定 principal）；非法席位/actor 指派、越权字段、
+   越权 scope、缺省 `specialty`（CLI 旧名 `--domain`）的 `technical` 复核都直接拒绝。
+3. `reviews` 记录 `tier`、`scope`、`reviewer`、`reviewer_domain`（历史存储列名，语义是专长 specialty；`technical` 必填，`structural` 可空）等字段；`review` 只追加一行，不能修改任何判断字段。`actor_actions` 追加 actor/领域/专长/profile 版本，用于审计与切片质量看板。
 4. 统一判断投影消费队列 decision、结构表 `last_verified` 与 `reviews`，供 `status`、`goals`、`reviewable`、校验与页面导出共用；承重欠账 = 未覆盖 `≥2 个不同 scope 且含 structural` 的承重点数。
 5. `graph.validate` 输出复核欠账 warning；`status` 输出欠账计数；写回与复核自动发布派生产物。以上都只 warning／报数，不拦写。
 6. **原件门禁。** `capture`（技术／行研可做）把原文原始字节不可变地存入 `raw/<raw_id>/`（内容哈希寻址 + `meta.json`），原件或 `meta` 被改动会被哈希发现。`promote` 必须引用存在的 raw 且摘录逐字可在其中找到（只做空白/不可见字符归一化）；缺失、对不上、无法抽取文本（扫描件/需密码 PDF、其它二进制）一律在写任何判断前拒绝；有文本层的 PDF 与其他文本原件同等可用（pdftotext 或 macOS PDFKit 抽取）。`evidence_links` append-only；`note` 保留摘要与 raw id 供人读。

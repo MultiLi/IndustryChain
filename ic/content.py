@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from . import judgment, seats, tables
+from . import actors, judgment, seats, tables
 from . import raw as raw_evidence
 
 # tier -> 承载核验结果的表。三层是三套不同的对象，不能混写：
@@ -106,6 +106,39 @@ class ContentError(Exception):
     """内容操作被拒绝。消息面向内容编辑者，必须说清"为什么"和"该怎么做"。"""
 
 
+def _authorize_writer(action: str, actor: str, seat: str, specialty: str = "") -> dict:
+    """运行期 actor 指派校验；返回当前专家 profile 的授权上下文。"""
+    try:
+        return actors.authorize(actor, seat, specialty=specialty)
+    except actors.ActorError as e:
+        raise ContentError(str(e)) from e
+
+
+def _with_action(changes: dict[str, list[dict]], auth: dict, action: str,
+                 tier: str = "", ref_id: str = "") -> dict[str, list[dict]]:
+    """把 actor_actions 追加行并入同一事务的写表集合。"""
+    rows = list(changes.get("actor_actions", tables.read_table("actor_actions")))
+    rows.append(actors.action_row(auth, action, tier=tier, ref_id=ref_id))
+    return {**changes, "actor_actions": rows}
+
+
+def _author_identities(tier: str, ref_id: str) -> set[str]:
+    """当前/历史判断作者标识集合：actor_id（新）与 reviewer（兼容历史）。"""
+    ids: set[str] = set()
+    for a in actors.read_actions():
+        if a.get("action") == "verify" and a.get("tier") == tier and a.get("ref_id") == ref_id:
+            ids.add((a.get("actor_id") or "").strip())
+    links = [link for link in tables.read_table("evidence_links")
+             if link.get("tier") == tier and link.get("ref_id") == ref_id]
+    if links:
+        ids.add((links[-1].get("reviewer") or "").strip())
+    queue_hits = [q for q in queue_rows() if q.get("tier") == tier
+                  and q.get("ref_id") == ref_id and (q.get("decision") or "").strip()]
+    if queue_hits:
+        ids.add((queue_hits[-1].get("reviewer") or "").strip())
+    return {x for x in ids if x}
+
+
 def merge_note(old: str, excerpt: str, reviewer: str, today: str,
                preserve_history: bool = False, raw_id: str = "") -> str:
     """把核验摘录**追加**进 note，不覆盖已有策展内容。
@@ -127,7 +160,8 @@ def merge_note(old: str, excerpt: str, reviewer: str, today: str,
 
 
 def promote(tier: str, ref_id: str, excerpt: str, reviewer: str,
-            revise: bool = False, raw_id: str = "", seat: str = "") -> None:
+            revise: bool = False, raw_id: str = "", seat: str = "",
+            audit: dict | None = None) -> None:
     """核验通过：写 last_verified，把摘录追加进 note，并登记 raw 证据链。
 
     不填 `verify_by`：复验周期是编辑者的判断（规则 16 要求核验有失效期），
@@ -157,12 +191,18 @@ def promote(tier: str, ref_id: str, excerpt: str, reviewer: str,
                 "verified_at": today, "raw_id": raw_id, "tier": tier, "ref_id": ref_id,
                 "reviewer": reviewer, "seat": seat, "excerpt": excerpt,
             })
-            tables.write_tables({name: rows, "evidence_links": links})
+            changes: dict[str, list[dict]] = {name: rows, "evidence_links": links}
+            if audit is not None:
+                actions = list(tables.read_table("actor_actions"))
+                actions.append(audit)
+                changes["actor_actions"] = actions
+            tables.write_tables(changes)
             return
     raise ContentError(f"{tier} 记录 {ref_id} 不存在")
 
 
-def write_queue(tier: str, ref_id: str, excerpt: str, reviewer: str, decision: str) -> bool:
+def write_queue(tier: str, ref_id: str, excerpt: str, reviewer: str, decision: str,
+                audit: dict | None = None) -> bool:
     """把结论写回协作队列。人工字段跨次运行保留，重跑不得覆盖。
 
     返回 False 表示该条目已不在队列（已核验并移出），此时结构表仍可修订。
@@ -178,13 +218,19 @@ def write_queue(tier: str, ref_id: str, excerpt: str, reviewer: str, decision: s
             r["reviewer"] = reviewer
             r["decision"] = decision
             r["decided_at"] = date.today().isoformat()
-            tables.write_table("verify_queue", rows)
+            changes: dict[str, list[dict]] = {"verify_queue": rows}
+            if audit is not None:
+                actions = list(tables.read_table("actor_actions"))
+                actions.append(audit)
+                changes["actor_actions"] = actions
+            tables.write_tables(changes)
             return True
     return False
 
 
 def verify(tier: str, ref_id: str, decision: str, excerpt: str, reviewer: str,
-           seat: str = "", revise: bool = False, raw_id: str = "") -> str:
+           seat: str = "", revise: bool = False, raw_id: str = "",
+           actor: str = "", specialty: str = "") -> str:
     """一次完整的核验写回。返回给编辑者的一句话结果。
 
     reject / hold 只记录结论，不改结构表：证据不成立与关系不存在是两件事，
@@ -208,6 +254,7 @@ def verify(tier: str, ref_id: str, decision: str, excerpt: str, reviewer: str,
         seats.ensure_verify(tier, seat)
     except seats.SeatError as e:
         raise ContentError(str(e)) from e
+    auth = _authorize_writer("verify", actor, seat, specialty)
 
     rec = record_of(tier, ref_id)
     queue_hit = next((r for r in queue_rows()
@@ -228,8 +275,13 @@ def verify(tier: str, ref_id: str, decision: str, excerpt: str, reviewer: str,
             raise ContentError("verify --revise 必须附新的证据原文摘录，旧摘录保留在 note。")
 
     if decision == "promote":
-        promote(tier, ref_id, excerpt, reviewer, revise=revise, raw_id=raw_id, seat=seat)
-    in_queue = write_queue(tier, ref_id, excerpt, reviewer, decision)
+        audit = actors.action_row(auth, "verify", tier=tier, ref_id=ref_id)
+        promote(tier, ref_id, excerpt, reviewer, revise=revise, raw_id=raw_id, seat=seat,
+                audit=audit)
+        in_queue = write_queue(tier, ref_id, excerpt, reviewer, decision)
+    else:
+        audit = actors.action_row(auth, "verify", tier=tier, ref_id=ref_id)
+        in_queue = write_queue(tier, ref_id, excerpt, reviewer, decision, audit=audit)
 
     # reject / hold 只写队列，因此条目必须真在队列里。早期实现忽略 write_queue
     # 的返回值，对一个不存在的 ref_id 也报「已记录」——agent 会据此认为结论已落库，
@@ -252,7 +304,7 @@ def verify(tier: str, ref_id: str, decision: str, excerpt: str, reviewer: str,
 
 def decide_candidate(cand_id: str, decision: str, capability_id: str = "",
                      merge_into: str = "", spec: str = "", note: str = "",
-                     seat: str = "") -> str:
+                     seat: str = "", actor: str = "", specialty: str = "") -> str:
     """候选能力判决。机器只提议，落库由人确认。
 
     落点完整性在这里强制：accept 必须给 capability_id，merge 必须给 merge_into。
@@ -272,6 +324,7 @@ def decide_candidate(cand_id: str, decision: str, capability_id: str = "",
         seats.ensure_decide_candidate(seat)
     except seats.SeatError as e:
         raise ContentError(str(e)) from e
+    auth = _authorize_writer("decide", actor, seat, specialty)
 
     rows = tables.read_table("capability_candidates")
     if not rows:
@@ -283,7 +336,9 @@ def decide_candidate(cand_id: str, decision: str, capability_id: str = "",
             r["merge_into"] = merge_into
             r["spec"] = spec or r.get("spec", "")
             r["note"] = note
-            tables.write_table("capability_candidates", rows)
+            changes = {"capability_candidates": rows}
+            changes = _with_action(changes, auth, "decide", ref_id=cand_id)
+            tables.write_tables(changes)
             return (f"候选 {cand_id} 记为 {decision}。"
                     f"注意：候选表只是判决记录，落库仍需人工写入 "
                     f"capabilities 与 capability_holders 表（add 命令）。")
@@ -384,13 +439,13 @@ def _seat_guard(fn, *args) -> None:
 
 
 def set_field(table: str, row_id: str, field: str, value: str,
-              seat: str = "") -> str:
+              seat: str = "", actor: str = "", specialty: str = "") -> str:
     """填写某条记录的人工判断列（单列）。多列请用 set_fields。"""
-    return set_fields(table, row_id, {field: value}, seat)
+    return set_fields(table, row_id, {field: value}, seat, actor=actor, specialty=specialty)
 
 
 def set_fields(table: str, row_id: str, values: dict[str, str],
-               seat: str = "") -> str:
+               seat: str = "", actor: str = "", specialty: str = "") -> str:
     """一次填写同一记录的多列，**整条原子生效**。
 
     为什么必须支持多列：规则 7 要求 strength 与 strength_basis 成对出现。
@@ -440,12 +495,16 @@ def set_fields(table: str, row_id: str, values: dict[str, str],
         row[field] = v
     _check_refs(table, row, set(clean))
     _check_pairs(table, row, set(clean))
-    tables.write_table(table, rows)
+    auth = _authorize_writer("set", actor, seat, specialty)
+    changes = {table: rows}
+    changes = _with_action(changes, auth, "set", ref_id=f"{table}:{row_id}")
+    tables.write_tables(changes)
     msg = f"{table}.{row_id} 已写入 {len(clean)} 列：{'、'.join(sorted(clean))}"
     return msg + "。判断字段请在 note 或 source_expect 留出处。"
 
 
-def append_row(table: str, values: dict[str, str], seat: str = "") -> str:
+def append_row(table: str, values: dict[str, str], seat: str = "",
+               actor: str = "", specialty: str = "") -> str:
     """向增量表追加一整行（状态观测与推导自检）。
 
     只开放 APPENDABLE_TABLES：这些表的语义就是"记录一条新观测/一条新预测"，
@@ -477,12 +536,17 @@ def append_row(table: str, values: dict[str, str], seat: str = "") -> str:
     if t.key and any(r[t.key] == row[t.key] for r in rows):
         raise ContentError(f"{table} 已存在 {t.key}='{row[t.key]}'——"
                            f"要改请用 amend，不要重复追加")
+    auth = _authorize_writer("append", actor, seat, specialty)
     rows.append(row)
-    tables.write_table(table, rows)
+    changes = {table: rows}
+    changes = _with_action(changes, auth, "append",
+                           ref_id=f"{table}:{row.get(t.key or 'id') or row.get('date', '')}")
+    tables.write_tables(changes)
     return f"{table} 已追加 1 行（{row.get(t.key) or row.get('date')}）"
 
 
-def append_batch(items: list[dict], default_seat: str = "") -> list[dict]:
+def append_batch(items: list[dict], default_seat: str = "",
+                 default_actor: str = "", default_specialty: str = "") -> list[dict]:
     """批量追加。逐条独立成败，单条失败不影响其余。
 
     为什么必须有：26 条状态变量等于 26 次调用，每次整表读取-修改-写回，
@@ -500,10 +564,12 @@ def append_batch(items: list[dict], default_seat: str = "") -> list[dict]:
                 raise ContentError('每行必须带 "table" 字段，例如 '
                                    '{"table":"state_vars","id":"SV027",...}')
             payload = it.get("values") if isinstance(it.get("values"), dict) else {
-                k: v for k, v in it.items() if k not in ("table", "seat")}
+                k: v for k, v in it.items() if k not in ("table", "seat", "actor", "specialty")}
             values = {str(k): ("" if v is None else str(v)) for k, v in payload.items()}
             seat = str(it.get("seat") or default_seat or "").strip()
-            msg = append_row(table, values, seat)
+            actor = str(it.get("actor") or default_actor or "").strip()
+            specialty = str(it.get("specialty") or default_specialty or "").strip()
+            msg = append_row(table, values, seat, actor=actor, specialty=specialty)
             out.append({"index": i, "table": table,
                         "key": values.get("id", ""), "ok": True, "message": msg})
         except (ContentError, SystemExit) as e:
@@ -553,7 +619,8 @@ def _structural_rules(table: str, row: dict, rows: list[dict]) -> None:
             f"同一能力只能有一个唯一来源；若原登记有误，先 amend 改回原行")
 
 
-def add_row(table: str, values: dict[str, str], seat: str = "") -> str:
+def add_row(table: str, values: dict[str, str], seat: str = "",
+            actor: str = "", specialty: str = "") -> str:
     """新增一行结构数据（节点 / 边 / 能力 / 能力边 / 持有关系 / 影子边）。
 
     为什么这属于内容侧：判断"这也算一项能力""这条依赖成立"是内容工作，
@@ -593,8 +660,12 @@ def add_row(table: str, values: dict[str, str], seat: str = "") -> str:
     _check_pairs(table, row, set(row))
     _structural_rules(table, row, rows)
 
+    auth = _authorize_writer("add", actor, seat, specialty)
     rows.append(row)
-    tables.write_table(table, rows)
+    changes = {table: rows}
+    changes = _with_action(changes, auth, "add",
+                           ref_id=f"{table}:{row.get(t.key or 'id', '')}")
+    tables.write_tables(changes)
     return (f"{table} 已新增 1 行（{row.get(t.key)}）。"
             f"结构变更请把判断依据写进 note：半年后没人能回答『它为什么会出现』。")
 
@@ -625,7 +696,8 @@ def _with_amendments(rows: list[dict], table: str, row_id: str,
 
 
 def amend_row(table: str, row_id: str, values: dict[str, str],
-              reason: str, by: str, seat: str = "") -> str:
+              reason: str, by: str, seat: str = "",
+              actor: str = "", specialty: str = "") -> str:
     """纠正已写入的一行，并把旧值写进 amendments。
 
     为什么必须有这条口子：append-only 的表（predictions / state_vars）此前
@@ -698,7 +770,11 @@ def amend_row(table: str, row_id: str, values: dict[str, str],
     amend_rows, ids = _with_amendments(
         tables.read_table("amendments"), table, row_id, changes, by, reason
     )
-    tables.write_tables({table: rows, "amendments": amend_rows})
+    auth = _authorize_writer("amend", actor, seat, specialty)
+    out_changes = {table: rows, "amendments": amend_rows}
+    out_changes = _with_action(out_changes, auth, "amend",
+                               ref_id=f"{table}:{row_id}")
+    tables.write_tables(out_changes)
 
     detail = "；".join(f"{f}: '{o}' → '{n}'" for f, (o, n) in sorted(changes.items()))
     return (f"{table}.{row_id} 已改 {len(changes)} 列（{detail}），席位 {seat}。"
@@ -769,7 +845,7 @@ def has_conclusion(tier: str, ref_id: str) -> bool:
 
 def review(tier: str, ref_id: str, verdict: str, reviewer: str, reason: str,
            note: str = "", scope: str = "", specialty: str = "",
-           seat: str = "") -> str:
+           seat: str = "", actor: str = "") -> str:
     """对一条**已有结论**的记录追加独立复核意见。append-only，永不覆盖原结论。
 
     复核不是独立席位：同领域专家换盲态上下文、按封闭清单独立再取证。
@@ -801,6 +877,16 @@ def review(tier: str, ref_id: str, verdict: str, reviewer: str, reason: str,
                            f"确认 tier 与 id 是否匹配（show <ref_id> 可查）。")
     if not has_conclusion(tier, ref_id):
         raise ContentError(f"{tier} {ref_id} 尚无核验结论——复核只能针对已有结论的记录。")
+    auth = _authorize_writer("review", actor, seat, spec)
+    authors = _author_identities(tier, ref_id)
+    reviewer_name = reviewer.strip()
+    if auth["actor_id"] in authors or reviewer_name in authors:
+        who = "、".join(sorted(authors))
+        raise ContentError(
+            f"复核人不得是原结论作者：{tier} {ref_id} 的作者为 {who}；"
+            f"当前 actor={auth['actor_id']!r} / reviewer={reviewer_name!r}。"
+            f"请由独立复核人（不同 actor_id 且不同 reviewer 标识）盲态重新取证。"
+        )
 
     rows = tables.read_table("reviews")
     rid = f"RV{len(rows) + 1:03d}"
@@ -813,13 +899,15 @@ def review(tier: str, ref_id: str, verdict: str, reviewer: str, reason: str,
         "ref_id": ref_id,
         "scope": scope,
         "verdict": verdict,
-        "reviewer": reviewer.strip(),
+        "reviewer": reviewer_name,
         # 列名 reviewer_domain 是历史存储字段（reviews 表已有列），语义是本领域包的专长 specialty。
         "reviewer_domain": spec,
         "reason": reason.strip(),
         "note": note.strip(),
     })
-    tables.write_table("reviews", rows)
+    changes = {"reviews": rows}
+    changes = _with_action(changes, auth, "review", tier=tier, ref_id=ref_id)
+    tables.write_tables(changes)
 
     tail = {
         "uphold": "原结论获得第二意见支持。",
@@ -843,7 +931,8 @@ def record_of(tier: str, ref_id: str) -> dict | None:
 
 # ------------------------------------------------------------------ 批量
 
-def verify_batch(items: list[dict], default_seat: str = "") -> list[dict]:
+def verify_batch(items: list[dict], default_seat: str = "",
+                 default_actor: str = "", default_specialty: str = "") -> list[dict]:
     """批量核验。逐条独立成败，单条失败不影响其余。
 
     为什么不做成原子事务：核验是逐条查证的结果，agent 一批提交 20 条时，
@@ -862,6 +951,8 @@ def verify_batch(items: list[dict], default_seat: str = "") -> list[dict]:
                 str(it.get("seat") or default_seat or "").strip(),
                 bool(it.get("revise") or False),
                 str(it.get("raw") or it.get("raw_id") or "").strip(),
+                str(it.get("actor") or default_actor or "").strip(),
+                str(it.get("specialty") or default_specialty or "").strip(),
             )
             out.append({"index": i, "ref_id": ref, "ok": True, "message": msg})
         except (ContentError, SystemExit) as e:

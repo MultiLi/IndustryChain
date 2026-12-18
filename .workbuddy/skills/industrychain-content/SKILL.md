@@ -18,11 +18,20 @@ agent_created: true
   （`POST /mcp`，Streamable HTTP / JSON-RPC 2.0，Bearer 凭证），与前端共用同一个服务端和同一套
   应用层规则；不是命令行，也不是函数导入。
 - 宿主若已挂载该 MCP，直接按 `tools/list` 使用 `studio_*` 工具：先调用 `studio_goals`
-  看本席位目标与缺口，再决定动作。工具返回统一结构化信封
+  看本席位/专长切片目标与缺口（按专长切片用 `studio_goals {"specialty":"..."}`，看全局看板用
+  `studio_board`），再决定动作。工具返回统一结构化信封
   `{ok, tool, data}` / `{ok:false, tool, error:{code, message}}`；不要解析给人看的文本。
 - **内容贡献者同时是读者**：任意有效凭证都可以调用只读工具（`studio_status`、`studio_records`、
   `studio_show`、`studio_state`、`studio_guide`、`studio_raw_list`、`studio_raw_text` 等）
   查看知识；写动作另按凭证授予的席位与域模型归属校验。
+- **运行期 actor 指派**：MCP 凭证的 `principal` 就是 `actor_id`；它必须在当前环境数据根的
+  `work/actors.json` 中有 active 的 `(expert_type, domain, specialties[], active)` 指派。
+  有效写权限 = 凭证席位 ∩ actor 指派 ∩ 专家 profile × 领域职责；actor 分派由架构/运维管理员维护，
+  内容席位不改控制面、不借用或伪造其他 actor 的凭证。多专长 actor 每次写工具用 `specialty`
+  指定本次专长；复核人不得是原结论作者（须换独立 actor 凭证）。
+- **方法阅读顺序**：先读全局 `experts/<席位>/playbook.md`（通用方法底线），再读当前领域
+  `domains/<domain>/playbooks/<席位>.md`（若存在；领域战术）与 `domains/<domain>/sources.toml`
+  中适用来源；`studio://schema/manifest` 的 `playbooks` 给出当前领域路径与适用来源。
 
 ## 第一步：先判定你属于哪条纵轴
 
@@ -56,13 +65,15 @@ agent_created: true
    先按 scope 选资格：`evidence` 技术／行研；`technical` 仅技术且需 `specialty`；`structural` 仅宏观。
    **提交前先盲态独立取证，不看原 verdict／note／摘录；不要调用 `studio_show` 或按目标 row 查
    `studio_records`／原摘录来偷看原判断。**
-3. **只是想知道现在该做什么** → 先调用 `studio_goals {seat}`，再看对应 skill。
+3. **只是想知道现在该做什么** → 先调用 `studio_goals {seat}` 或
+   `studio_goals {"seat":"technical","specialty":"<专长>"}`、`studio_board {}`，再看对应 skill。
 
 ## 第一组工具
 
 | 工具 | 用途 |
 |---|---|
-| `studio_goals` | 席位 → 目标、实时缺口、完成判据与建议工具 |
+| `studio_goals` | 席位/专长切片 → 目标、实时缺口、完成判据与建议工具；返回当前 actor 指派 |
+| `studio_board` | 按 `(domain, expert_type, specialty)` 的协作看板：actor 指派、目标与质量 |
 | `studio_status` | 统一投影：核验进度、复核覆盖/欠账、候选、空列缺口 |
 | `studio_next` | 按核验预算排序的待办（可按席位过滤） |
 | `studio_show` | 单条记录上下文与应查出处；**盲态复核提交前不得使用** |
@@ -104,6 +115,8 @@ agent_created: true
 - 校验报错且原因在代码／口径而非数据，或发现排序规则不合理
 - 需要新增一种专家类型（`experts/`）或 competency、修改领域 `domains/<domain>/responsibilities.json` 或权限矩阵
 - 需要给 MCP 增加/修改工具或资源（交界面契约属于服务端代码，内容侧不改）
+- 需要新增/停用/改专长 actor 指派（交架构/运维管理员用管理员数据根流程或 `ic.desk actors`，
+  内容席位不在 MCP 里自助改 `work/actors.json`）
 
 完整工具 schema 与示例由 MCP `tools/list`、`studio://schema/manifest` 与生产/复核 skill 提供；
 入口约束见 `AGENTS.md`，分工与复核尺度见 `docs/COLLAB.md`，服务端协议与部署见 `docs/MCP.md`。

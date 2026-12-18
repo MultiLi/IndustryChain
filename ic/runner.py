@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import config, domain, experts, registry, store, tables
+from . import actors, config, domain, experts, registry, store, tables
 
 
 @dataclass
@@ -111,6 +111,7 @@ def run_one(cap: registry.Capability) -> bool:
         "domain": config.DOMAIN,
         "pack": domain.fingerprint(),
         "experts": experts.fingerprint(),
+        "actors": actors.fingerprint(),
         "inputs": fp,
     }
     try:

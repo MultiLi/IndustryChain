@@ -118,7 +118,8 @@ class Amend(_Fixture):
 
     def test_changes_value_and_records_old_value(self):
         content.amend_row("predictions", "P001", {"falsifier": "f2"},
-                          reason="证伪条件写偏了", by="moss", seat="technical")
+                          reason="证伪条件写偏了", by="moss", seat="technical",
+                          actor="ci-technical")
         self.assertEqual(self.by_id("predictions", "P001")["falsifier"], "f2")
         rec = self.rows("amendments")
         self.assertEqual(len(rec), 1)
@@ -132,7 +133,8 @@ class Amend(_Fixture):
 
     def test_multiple_columns_get_one_record_each(self):
         content.amend_row("predictions", "P001", {"claim": "c2", "mechanism": "m2"},
-                          reason="结论与机制都写反了", by="moss", seat="technical")
+                          reason="结论与机制都写反了", by="moss", seat="technical",
+                          actor="ci-technical")
         cols = sorted(r["column"] for r in self.rows("amendments"))
         self.assertEqual(cols, ["claim", "mechanism"])
         ids = [r["id"] for r in self.rows("amendments")]
@@ -203,14 +205,14 @@ class Amend(_Fixture):
         """basis_refs 要能引用状态变量：承重假设靠的就是产能与位元序列。"""
         content.amend_row("predictions", "P001", {"basis_refs": "cap-a;SV001;SV003"},
                           reason="依据要挂到状态变量上，不要塞进正文", by="moss",
-                          seat="technical")
+                          seat="technical", actor="ci-technical")
         self.assertEqual(self.by_id("predictions", "P001")["basis_refs"],
                          "cap-a;SV001;SV003")
 
     def test_untouched_columns_survive(self):
         before = dict(self.by_id("state_vars", "SV001"))
         content.amend_row("state_vars", "SV001", {"value": "480"}, reason="口径修正", by="moss",
-                          seat="technical")
+                          seat="technical", actor="ci-technical")
         after = self.by_id("state_vars", "SV001")
         for k, value in before.items():
             if k != "value":
@@ -229,7 +231,8 @@ class SeatOwnership(_Fixture):
     def test_research_owns_research_fields_but_not_technical_fields(self):
         content.set_fields("edges", "E001",
                            {"strength": "90%", "strength_basis": "10-K",
-                            "verifiability": "disclosed"}, seat="research")
+                            "verifiability": "disclosed"}, seat="research",
+                           actor="research-1")
         self.assertEqual(self.by_id("edges", "E001")["strength"], "90%")
         with self.assertRaises(content.ContentError) as ctx:
             content.set_fields("edges", "E001", {"alt_suppliers": "n1"}, seat="research")
@@ -241,7 +244,8 @@ class SeatOwnership(_Fixture):
 
     def test_technical_can_amend_only_technical_edge_fields(self):
         content.amend_row("edges", "E001", {"subst_level": "5"},
-                          reason="替代周期重判", by="tech", seat="technical")
+                          reason="替代周期重判", by="tech", seat="technical",
+                          actor="ci-technical")
         self.assertEqual(self.by_id("edges", "E001")["subst_level"], "5")
         with self.assertRaises(content.ContentError) as ctx:
             content.amend_row("edges", "E001", {"strength": "70%"},
@@ -256,9 +260,11 @@ class SeatOwnership(_Fixture):
 
     def test_research_owns_l1_whole_row_and_cannot_write_l0(self):
         content.amend_row("capability_holders", "H001", {"role": "primary"},
-                          reason="改为主供", by="res", seat="research")
+                          reason="改为主供", by="res", seat="research",
+                          actor="research-1")
         content.set_fields("capability_holders", "H001",
-                           {"share": "40%", "share_basis": "10-K"}, seat="research")
+                           {"share": "40%", "share_basis": "10-K"}, seat="research",
+                           actor="research-1")
         self.assertEqual(self.by_id("capability_holders", "H001")["share"], "40%")
         with self.assertRaises(content.ContentError) as ctx:
             content.amend_row("capability_holders", "H001", {"share": "10%"},
@@ -275,7 +281,7 @@ class SeatOwnership(_Fixture):
 
     def test_verifiability_on_l0_belongs_to_research(self):
         content.set_fields("capability_edges", "CE01", {"verifiability": "disclosed"},
-                           seat="research")
+                           seat="research", actor="research-1")
         self.assertEqual(self.by_id("capability_edges", "CE01")["verifiability"], "disclosed")
         with self.assertRaises(content.ContentError) as ctx:
             content.set_fields("capability_edges", "CE01", {"verifiability": "opaque"},
@@ -284,38 +290,46 @@ class SeatOwnership(_Fixture):
 
     def test_state_vars_are_split_by_var(self):
         content.amend_row("state_vars", "SV001", {"value": "480"},
-                          reason="修正", by="tech", seat="technical")
+                          reason="修正", by="tech", seat="technical",
+                          actor="ci-technical")
         with self.assertRaises(content.ContentError):
             content.amend_row("state_vars", "SV001", {"value": "481"},
                               reason="r", by="res", seat="research")
         content.amend_row("state_vars", "SV004", {"value": "110"},
-                          reason="修正", by="res", seat="research")
+                          reason="修正", by="res", seat="research",
+                          actor="research-1")
         with self.assertRaises(content.ContentError):
             content.amend_row("state_vars", "SV004", {"value": "111"},
                               reason="r", by="tech", seat="technical")
         # inventory 两席共写
         content.amend_row("state_vars", "SV005", {"value": "9"},
-                          reason="修正", by="tech", seat="technical")
+                          reason="修正", by="tech", seat="technical",
+                          actor="ci-technical")
         content.amend_row("state_vars", "SV005", {"value": "10"},
-                          reason="修正", by="res", seat="research")
+                          reason="修正", by="res", seat="research",
+                          actor="research-1")
         self.assertEqual(self.by_id("state_vars", "SV005")["value"], "10")
 
     def test_predictions_are_split_by_tier_basis(self):
         content.amend_row("predictions", "P001", {"claim": "c2"},
-                          reason="r", by="tech", seat="technical")
+                          reason="r", by="tech", seat="technical",
+                          actor="ci-technical")
         with self.assertRaises(content.ContentError):
             content.amend_row("predictions", "P001", {"claim": "c3"},
                               reason="r", by="res", seat="research")
         content.amend_row("predictions", "P002", {"claim": "c2"},
-                          reason="r", by="res", seat="research")
+                          reason="r", by="res", seat="research",
+                          actor="research-1")
         with self.assertRaises(content.ContentError):
             content.amend_row("predictions", "P002", {"claim": "c3"},
                               reason="r", by="tech", seat="technical")
         # state 跨层两席共写
         content.amend_row("predictions", "P003", {"claim": "c2"},
-                          reason="r", by="tech", seat="technical")
+                          reason="r", by="tech", seat="technical",
+                          actor="ci-technical")
         content.amend_row("predictions", "P003", {"claim": "c3"},
-                          reason="r", by="res", seat="research")
+                          reason="r", by="res", seat="research",
+                          actor="research-1")
 
     def test_cannot_move_prediction_into_another_seat_by_amending_tier(self):
         with self.assertRaises(content.ContentError):
@@ -324,16 +338,19 @@ class SeatOwnership(_Fixture):
         self.assertEqual(self.by_id("predictions", "P001")["tier_basis"], "capability")
 
     def test_annotation_fields_are_public(self):
-        content.set_fields("edges", "E001", {"source_expect": "年报"}, seat="research")
+        content.set_fields("edges", "E001", {"source_expect": "年报"}, seat="research",
+                           actor="research-1")
         self.assertEqual(self.by_id("edges", "E001")["source_expect"], "年报")
-        content.set_fields("edges", "E001", {"note": "待补充"}, seat="technical")
+        content.set_fields("edges", "E001", {"note": "待补充"}, seat="technical",
+                           actor="ci-technical")
         self.assertEqual(self.by_id("edges", "E001")["note"], "待补充")
         with self.assertRaises(content.ContentError) as ctx:
             content.set_fields("edges", "E001", {"note": "宏观越权"}, seat="macro")
         self.assertIn("note", str(ctx.exception))
 
     def test_set_never_overwrites_existing_value(self):
-        content.set_fields("edges", "E001", {"verifiability": "disclosed"}, seat="research")
+        content.set_fields("edges", "E001", {"verifiability": "disclosed"}, seat="research",
+                           actor="research-1")
         with self.assertRaises(content.ContentError) as ctx:
             content.set_fields("edges", "E001", {"verifiability": "opaque"}, seat="research")
         self.assertIn("amend", str(ctx.exception))
@@ -350,7 +367,8 @@ class Add(_Fixture):
     def _cap(self, **kw):
         values = {"id": "cap-c", "name": "Cap C", "kind": "packaging",
                   "layer": "memory", **kw}
-        return content.add_row("capabilities", values, seat="technical")
+        return content.add_row("capabilities", values, seat="technical",
+                               actor="ci-technical")
 
     def test_adds_row(self):
         self._cap()
@@ -436,7 +454,8 @@ class AppendBatch(_Fixture):
     def _item(self, i: int, **kw) -> dict:
         base = {"table": "state_vars", "seat": "technical", "id": f"SV9{i:02d}", "date": "2026-12-02",
                 "target_type": "capability", "target_id": "cap-a", "var": "capacity",
-                "value": "1", "unit": "片", "basis": "wafer_starts", "evidence": "B"}
+                "value": "1", "unit": "片", "basis": "wafer_starts", "evidence": "B",
+                "actor": "ci-technical"}
         return {**base, **kw}
 
     def test_partial_failure_does_not_abort_the_batch(self):

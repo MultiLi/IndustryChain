@@ -13,6 +13,9 @@ domains/
     ├── enums.json           # 词表：layer、edge_type、capability_kind、state_var、state_basis…
     ├── framework.json       # 分层定义、核验优先级权重、分桶、传导语义、口径说明与标签
     ├── responsibilities.json # 领域职责：判断槽位 → 全局专家 id + competency（不复制专家定义）
+    ├── playbooks/<type>.md  # 可选：本领域独到的检索/判读战术；缺失回退全局通用 playbook
+    ├── sources.toml         # 可选：本领域来源清单（URL 入口/用途/适用专家类型与专长）
+    ├── ROADMAP.md           # 可选：本领域路线与判断任务（不写进通用 roadmap）
     └── seed.json            # 合成种子：仅 test 沙盒使用，绝不进 prod
 ```
 
@@ -27,6 +30,7 @@ domains/
 | `framework.hints.layer_to_kind` | 候选能力起草时的 layer → kind 提示 |
 | `framework.rules` / `pipeline` / `principle` / `field_notes` / `subst_meaning` | 框架页、工作台与报告的说明与口径 |
 | `responsibilities.json` | 判断槽位 → 全局专家类型 + competency、`specialties` 列表、核验层归属；可写表/字段/条件覆盖由 `ic/seats.py` 校验。专家类型本身在全局 `experts/`，见 [EXPERTS.md](EXPERTS.md) |
+| `playbooks/<type>.md` / `sources.toml` | 可选的领域战术与检索来源；`ic/domain.py` 校验未知类型、过短正文、非法来源字段/URL/专长；`agent` 清单给出全局+领域路径及适用来源 |
 | `seed.json` | 该领域的最小自洽合成样本，供沙盒预览与一致性测试 |
 
 **内核稳定（不能只靠改包）：**
@@ -77,14 +81,16 @@ IC_ENV=test IC_TEST_SANDBOX=boot python3 -m ic.desk publish --json
   包内 `responsibilities.json` 把新变量 `backlog` 归给 research（引用全局 research 的 `research.market_metrics`），
   technical 写入被拒；`runs.jsonl` 记录 `domain`、pack 指纹与全局 experts 注册表指纹。
 
-## 当前边界（第一步已完成，后续见路线）
+## 当前边界
 
 - 已配置化：核验排序、证据分桶、非流边类型、硬/软关系分类、唯一来源角色、单点阈值、
-  layer→kind 提示、领域职责与条件归属、专长列表、种子。默认 `ai-compute` 包行为与升级前一致。
-- 专家角色 M:N 第一步已落地：全局 `experts/` 注册表 + 领域 `responsibilities.json` + 编译生效矩阵；
-  运行期 actor 指派、按 `(domain, expert_type, specialty)` 的看板与 goals 切片尚未实现（后续）。
-- 后续：前端视图里仍有一些语义字面量（`requires`、阈值 4、`sole` 样式、写死的证据/关系筛选项）
-  与 AI 叙事文案，需要统一改为读 `framework.buckets` / `enum_labels` / 领域文案；
-  多领域数据根的显式命名与迁移工具；pack 版本升级的结论兼容策略。
-- 运行归因：`runs.jsonl` 每条记录带 `domain` 与 `pack` 指纹，`web-public/data/framework.json`
-  的 `domain` 字段带包身份与指纹。
+  layer→kind 提示、领域职责与条件归属、专长列表、可选 playbook/sources、种子。
+- 专家角色 M:N：全局 `experts/` + 领域 `responsibilities.json` 编译生效矩阵；运行期 actor 指派在
+  数据根 `work/actors.json`（`ic/actors.py`），按 `(domain, expert_type, specialty)` 的 goals
+  切片与质量看板由 `ic/workboard.py` / `ic.desk board` / `web-public/data/board.json` 提供。
+  `actor_actions` 记录 actor 与 profile 版本；MCP principal 绑定 actor_id，复核人不得是作者。
+- 后续：部分深度前端视图仍有语义字面量（`requires`、阈值常量、`sole` 样式与领域文案），
+  需要继续统一改为读 `framework.buckets` / `enum_labels`；多领域数据根的显式命名与迁移工具；
+  pack 版本升级的结论兼容策略。
+- 运行归因：`runs.jsonl` 每条记录带 `domain`、`pack`、`experts`、`actors` 指纹；
+  `web-public/data/framework.json` 的 `domain` 字段带包身份与指纹。
