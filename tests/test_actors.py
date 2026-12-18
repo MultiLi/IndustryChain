@@ -67,17 +67,6 @@ class _ActorsFile(unittest.TestCase):
             actors.authorize("res-a", "research")
         self.assertIn("停用", str(ctx.exception))
 
-    def test_llm_compute_is_regular_technical_specialty_not_a_new_seat(self):
-        rec = actors.upsert("llm-a", "technical", ["llm_compute"])
-        self.assertEqual(rec["expert_type"], "technical")
-        self.assertEqual(rec["specialties"], ["llm_compute"])
-        auth = actors.authorize("llm-a", "technical")
-        self.assertEqual((auth["actor_id"], auth["expert_type"], auth["specialty"],
-                          auth["profile_version"], auth["expert_registry_version"]),
-                         ("llm-a", "technical", "llm_compute", 1, 1))
-        with self.assertRaises(actors.ActorError):
-            actors.upsert("llm-a", "llm_compute", ["llm_compute"])
-
     def test_invalid_actor_or_specialty_is_rejected(self):
         for bad in ("", "Alice", "../x"):
             with self.assertRaises(actors.ActorError):
@@ -295,16 +284,16 @@ class DomainAssets(unittest.TestCase):
         self.assertIn("skhynix-ir", memory_sources)
         self.assertNotIn("tsmc-ir", memory_sources)
         self.assertIn("tsmc-ir", {s["id"] for s in domain.sources_for("research", "memory")})
-        llm_sources = {s["id"] for s in domain.sources_for("technical", "llm_compute")}
-        self.assertIn("model-technical-reports", llm_sources)
-        self.assertIn("datacenter-engineering", llm_sources)
-        self.assertIn("nvidia-ir", llm_sources)
-        self.assertIn("tsmc-ir", llm_sources)
+        model_sources = {s["id"] for s in domain.sources_for("technical", "model")}
+        self.assertIn("model-technical-reports", model_sources)
+        dc_sources = {s["id"] for s in domain.sources_for("technical", "system")}
+        self.assertIn("datacenter-engineering", dc_sources)
+        technical_playbook = (config.DOMAIN_DIR / "playbooks" / "technical.md").read_text(
+            encoding="utf-8")
+        self.assertIn("大模型+算力方向（常规 technical 专家）", technical_playbook)
 
         m = desk.agent_manifest()
         self.assertIn("actor_control_plane", m)
-        self.assertIn("llm_compute", m["specialties"])
-        self.assertNotIn("llm_compute", m["expert_registry"]["order"])
         self.assertTrue(m["playbooks"]["technical"]["global"].endswith("experts/technical/playbook.md"))
         self.assertTrue(m["playbooks"]["technical"]["domain"].endswith(
             "domains/ai-compute/playbooks/technical.md"))

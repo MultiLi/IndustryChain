@@ -57,9 +57,9 @@ agent_created: true
 
 跨表：`evidence` 等级与 `verify_by` 随核验席（`capability` 技术；`holder`／`company` 行研；登记类随登记席）；
 `source_expect`、`note` 是技术／行研可补充的公共注释；改已有值都走 `studio_amend`。宏观研究者不写任何数据字段。
-**大模型+算力专家**是 `technical` 席位下的领域专长 `llm_compute`（不是新席位）：仍按上表
-`technical` 的字段归属与 `--specialty` 机制执行；其大模型算法演进→训练/推理负载→芯片/数据中心
-能力依赖的领域战术见 `domains/ai-compute/playbooks/technical.md` 的 `llm_compute` 一节。
+**大模型+算力专家**就是常规 `technical` 技术专家，不新增席位或专长；仍按上表 `technical`
+的字段归属与既有领域专长执行，领域战术见 `domains/ai-compute/playbooks/technical.md` 的
+「大模型+算力方向」一节。
 **复核不是本 skill 内容**：任何内容席位不应为了表达异议去重跑 `studio_verify`；复核加载 `industrychain-content-review`。
 以上枚举随领域包变化；不确定时用 `studio_guide` 与 `studio://schema/enums` 读当前真源。
 
