@@ -14,7 +14,7 @@
     python3 -m ic.desk publish               重建派生产物
 
 所有子命令支持 `--json`，输出统一信封 `{"ok", "command", "data"|"error"}`。
-写命令必须显式声明内容席位：`--seat technical|llm_compute|research|macro` 或环境变量 `IC_SEAT`；
+写命令必须显式声明内容席位：`--seat technical|research|macro` 或环境变量 `IC_SEAT`；
 字段、表、行与复核 scope 的合法性由全局 experts/ 注册表 + 领域职责
 responsibilities.json 经 ic/seats.py 编译校验。
 
@@ -62,9 +62,8 @@ BRIEF = f"""\
 环境：{config.describe()}
 
 分工原则见 docs/COLLAB.md；专家定义见 experts/，领域职责见 domains/<domain>/responsibilities.json。
-内容侧席位：technical（技术专家）、llm_compute（大模型+算力专家）、research（行研专家）、
-macro（宏观研究者）。写命令必须显式声明席位：--seat technical|llm_compute|research|macro，
-或设置 IC_SEAT。
+内容侧三个席位：technical（技术专家）、research（行研专家）、macro（宏观研究者）。
+写命令必须显式声明席位：--seat technical|research|macro，或设置 IC_SEAT。
 
 知识层不再用编号：
   能力依赖（capability）  capabilities / capability_edges
@@ -87,8 +86,7 @@ macro（宏观研究者）。写命令必须显式声明席位：--seat technica
   python3 -m ic.desk reviewable 5 --json --seat macro
   python3 -m ic.desk review CE38 --tier capability --scope structural \\
       --verdict challenge --reason '<为什么质疑>' --reviewer <复核人> --seat macro --json
-  复核 scope：evidence（具备资格的内容席位）| technical（技术类专家，须 --specialty）|
-  structural（宏观研究者）。
+  复核 scope：evidence（任何内容席位）| technical（技术专家，须 --specialty）| structural（宏观研究者）。
   提交前不要用 show 查看原核验人的 note/verdict；reviewable 只给盲态任务信息。
 
 写回与发布：
@@ -259,6 +257,11 @@ def goals(specialty: str = "") -> list[dict]:
             f"未知 specialty {spec!r}；可选：{', '.join(seats.specialties())}"
         )
     idx = _slice_index()
+    pending = [
+        r for r in content.queue_rows()
+        if not (r.get("decision") or "").strip()
+        and (not spec or idx.row_specialty("verify_queue", r) == spec)
+    ]
     proj = judgment.projection()
     cands = [
         r for r in content.candidate_rows()
@@ -270,38 +273,24 @@ def goals(specialty: str = "") -> list[dict]:
     missing_basis = _missing_basis(spec, idx)
     tech_fill = _owned_editable_gaps("technical", spec, idx)
     research_fill = _owned_editable_gaps("research", spec, idx)
-    llm_fill = _owned_editable_gaps("llm_compute", spec, idx)
 
-    def in_slice(tasks: list[dict], seat: str = "") -> list[dict]:
+    def in_slice(tasks: list[dict]) -> list[dict]:
         if not spec:
             return tasks
         return [
             t for t in tasks
-            if (idx.specialty_for(t.get("tier", ""), t.get("ref_id", ""), seat)
-                if seat else idx.target_specialty(t.get("tier", ""), t.get("ref_id", ""))) == spec
+            if idx.target_specialty(t.get("tier", ""), t.get("ref_id", "")) == spec
         ]
 
-    def pending_for(seat: str, tiers: tuple[str, ...]) -> list[dict]:
-        out = []
-        for r in content.queue_rows():
-            if (r.get("decision") or "").strip() or r.get("tier") not in tiers:
-                continue
-            tier = r.get("tier", "")
-            ref = r.get("ref_id", "")
-            owner = idx.owner_type(tier, ref)
-            if seat and owner != seat:
-                continue
-            if spec and idx.specialty_for(tier, ref, owner) != spec:
-                continue
-            out.append(r)
-        return out
+    def gap_by_tier(tiers: tuple[str, ...]) -> int:
+        return sum(1 for r in pending if r.get("tier") in tiers)
 
     items = [
         {
             "goal_id": "verify-capability-dependencies",
             "goal": "核验能力依赖：确认能力之间是否真的存在这条物理/技术依赖",
             "seat": "technical",
-            "gap": len(pending_for("technical", ("capability",))),
+            "gap": gap_by_tier(("capability",)),
             "gap_unit": "条待核",
             "commands": [
                 "python3 -m ic.desk next 5 --json --seat technical",
@@ -316,31 +305,10 @@ def goals(specialty: str = "") -> list[dict]:
             "batch": "python3 -m ic.desk verify-batch --file items.jsonl --seat technical --json",
         },
         {
-            "goal_id": "verify-capability-dependencies",
-            "goal": "核验大模型算法/负载对芯片、数据中心能力的依赖：训练/推理需要什么能力",
-            "seat": "llm_compute",
-            "gap": len(pending_for("llm_compute", ("capability",))),
-            "gap_unit": "条待核",
-            "commands": [
-                "python3 -m ic.desk next 5 --json --seat llm_compute",
-                "python3 -m ic.desk show <ref_id> --json",
-                "python3 -m ic.desk capture <URL|本地文件> --seat llm_compute "
-                "--specialty <model|cloud|...> --json",
-                "python3 -m ic.desk verify <ref_id> --tier capability --decision promote "
-                "--raw <raw_id> --excerpt '<原文摘录>' --reviewer <核验人> --seat llm_compute "
-                "--specialty <model|cloud|...> --json",
-            ],
-            "done_when": "decision 已写入且 promote 引用 raw 原件、摘录可在原件中找到并登记 evidence_links；"
-                          "需要时补 verify_by",
-            "not_this": "查不到就用 hold；不写硬件层 capability 定义（归 technical）、不写 share/strength "
-                        "或 verifiability（归行研）；不改代码与口径。",
-            "batch": "python3 -m ic.desk verify-batch --file items.jsonl --seat llm_compute --json",
-        },
-        {
             "goal_id": "verify-holder-company",
             "goal": "核验能力持有与公司关系：谁具备该能力、谁向谁供货/依赖",
             "seat": "research",
-            "gap": len(pending_for("research", ("holder", "company"))),
+            "gap": gap_by_tier(("holder", "company")),
             "gap_unit": "条待核",
             "commands": [
                 "python3 -m ic.desk next 5 --json --seat research",
@@ -373,23 +341,6 @@ def goals(specialty: str = "") -> list[dict]:
         },
         {
             "goal_id": "fill-owned-fields",
-            "goal": "补大模型+算力席位负责的空判断列（模型层能力、能力依赖边与预测）",
-            "seat": "llm_compute",
-            "gap": sum(llm_fill.values()),
-            "gap_unit": "个可填空格",
-            "per_table_gap": llm_fill,
-            "commands": [
-                "python3 -m ic.desk status --json",
-                "python3 -m ic.desk guide <表>.<列> --json",
-                "python3 -m ic.desk set <表> <id> 列=值 --seat llm_compute --specialty <model|...> --json",
-            ],
-            "done_when": "本席位拥有的列已写入（模型层能力、能力依赖边与 capability/state 预测）；"
-                          "成对字段同一条命令给齐",
-            "not_this": "set 只填空列；已有值只能 amend。不写 share/strength（行研）、"
-                        "不写 hardware 层能力节点（technical）、不写 buffers。",
-        },
-        {
-            "goal_id": "fill-owned-fields",
             "goal": "补本席位负责的空判断列",
             "seat": "research",
             "gap": sum(research_fill.values()),
@@ -412,19 +363,6 @@ def goals(specialty: str = "") -> list[dict]:
             "commands": [
                 "python3 -m ic.desk amend <表> <id> <列>=<值> --reason '<为什么改>' "
                 "--by <你的标识> --seat technical --json",
-            ],
-            "done_when": "值已改且 amendments 有对应旧值+理由+修改人记录",
-            "not_this": "不手改数据库表，也不能覆盖已有值；改引用/取值走 amend。",
-        },
-        {
-            "goal_id": "correct-written-row",
-            "goal": "纠正大模型+算力席位负责的已写入判断，保留旧值与理由",
-            "seat": "llm_compute",
-            "gap": len(dangling),
-            "gap_unit": "处引用悬空",
-            "commands": [
-                "python3 -m ic.desk amend <表> <id> <列>=<值> --reason '<为什么改>' "
-                "--by <你的标识> --seat llm_compute --specialty <model|...> --json",
             ],
             "done_when": "值已改且 amendments 有对应旧值+理由+修改人记录",
             "not_this": "不手改数据库表，也不能覆盖已有值；改引用/取值走 amend。",
@@ -459,26 +397,6 @@ def goals(specialty: str = "") -> list[dict]:
             "not_this": "结构数据不是代码/领域包；但也不是人人可写。能力侧新增/修订归技术专家，校验仍强制。",
         },
         {
-            "goal_id": "extend-capability-data",
-            "goal": "新增大模型算法/负载能力节点及其对芯片、数据中心能力的依赖边",
-            "seat": "llm_compute",
-            "gap": len(unlanded),
-            "gap_unit": "项已判 accept 但未落库",
-            "commands": [
-                "python3 -m ic.desk add capabilities --col id <id> --col name '<英文名>' "
-                "--col kind <ip|process|capacity|...> --col layer model --seat llm_compute "
-                "--specialty model --json",
-                "python3 -m ic.desk add capability_edges --col id CE<nn> --col src <模型/负载能力> "
-                "--col dst <芯片/数据中心能力> --col relation <requires|enables|substitutes> "
-                "--col item '<依赖内容>' --col subst_level <1-5> --col evidence <A|B|C> "
-                "--seat llm_compute --specialty model --json",
-            ],
-            "done_when": "行已写入且 make check 通过；模型层节点 layer=model 由本席位定义，"
-                          "依赖边写清模型负载到芯片/数据中心能力的规格依据",
-            "not_this": "不把公司名/产品型号/合同建成能力节点；硬件层能力节点由 technical 定义；"
-                        "不改枚举、代码或领域包。",
-        },
-        {
             "goal_id": "judge-candidate",
             "goal": "判决候选能力：判断它是不是一个能力",
             "seat": "technical",
@@ -490,20 +408,6 @@ def goals(specialty: str = "") -> list[dict]:
             ],
             "done_when": "decision 已写入；accept 给 capability_id、merge 给 merge_into、split 写清拆成什么",
             "not_this": "候选表只是判决记录；接受后仍需 add capabilities / capability_holders 落库。",
-        },
-        {
-            "goal_id": "judge-candidate",
-            "goal": "判决候选能力：判断它是不是一个独立的大模型/算力能力",
-            "seat": "llm_compute",
-            "gap": len(undecided),
-            "gap_unit": "项待判决",
-            "commands": [
-                "python3 -m ic.desk decide <cand_id> --decision accept "
-                "--capability-id <id> --note '<理由>' --seat llm_compute --specialty <model|...> --json",
-            ],
-            "done_when": "decision 已写入；accept 给 capability_id、merge 给 merge_into、split 写清拆成什么",
-            "not_this": "候选表只是判决记录；接受后仍需 add capabilities 落库；"
-                        "产品型号/商业合同不是能力。",
         },
         {
             "goal_id": "record-technical-observations",
@@ -526,29 +430,6 @@ def goals(specialty: str = "") -> list[dict]:
             "done_when": "已追加；state_vars.basis 已写，predictions.falsifier 非空",
             "not_this": "不虚构数字；同口径多值保留冲突不取平均。"
                         "inventory 与 state 层预测/假设可由技术或行研登记。",
-        },
-        {
-            "goal_id": "record-technical-observations",
-            "goal": "登记大模型+算力侧的预测与承重假设（算法演进 → 芯片/数据中心需求）",
-            "seat": "llm_compute",
-            "gap": _owned_state_count("llm_compute", spec, idx),
-            "gap_unit": "条已有相关记录（0 表示未使用）",
-            "commands": [
-                "python3 -m ic.desk append predictions --col id P<nnn> --col created <date> "
-                "--col tier_basis capability --col basis_refs '<CE...;...>' --col claim '<预测>' "
-                "--col mechanism '<为什么>' --col horizon_date <date> --col falsifier '<证伪条件>' "
-                "--col confidence <high|medium|low> --col status open --seat llm_compute "
-                "--specialty <model|...> --json",
-                "python3 -m ic.desk append assumptions --col id A<nnn> --col statement '<承重假设>' "
-                "--col tier capability --col depends_on_refs '<CE...;...>' "
-                "--col breaks_if '<可观测的推翻条件>' --col status standing --seat llm_compute "
-                "--specialty <model|...> --json",
-                "# 多条一次写：python3 -m ic.desk append-batch --file items.jsonl --seat llm_compute --json",
-            ],
-            "done_when": "已追加；basis_refs/depends_on_refs 引用真实存在，"
-                          "tier_basis/tier=capability 或 state，falsifier/breaks_if 非空",
-            "not_this": "不虚构算力/带宽/性能数字；不写 state_vars（容量/价格/capex 归技术与行研）；"
-                        "不把同架构改名或营销口径直接写成需求跃迁。",
         },
         {
             "goal_id": "record-research-observations",
@@ -591,24 +472,6 @@ def goals(specialty: str = "") -> list[dict]:
                         "不改原记录；证据核对用 scope=evidence，不替代技术判断。",
         },
         {
-            "goal_id": "review-technical",
-            "goal": "复核大模型算力技术判断：scope=technical，独立再取证依赖是否成立与替代边界",
-            "seat": "llm_compute",
-            "gap": len(in_slice(
-                judgment.for_reviewable(proj, "llm_compute", weight_only=True), "llm_compute")),
-            "gap_unit": "条待复核/可补 scope",
-            "commands": [
-                "python3 -m ic.desk reviewable 5 --json --seat llm_compute",
-                "# 只读盲态任务；不要先用 show 看原核验人的 note/verdict/摘录",
-                "python3 -m ic.desk review <ref_id> --tier <capability|company> --scope technical "
-                "--specialty <model|cloud|...> --verdict <uphold|challenge|insufficient> "
-                "--reason '<为什么>' --reviewer <你的标识> --seat llm_compute --json",
-            ],
-            "done_when": "reviews 追加一条 scope=technical 的记录；原结论不被修改",
-            "not_this": "不要用 verify 表达不同意见或覆盖原核验结论；不判公司份额/结构自洽；"
-                        "不改原记录；证据核对用 scope=evidence，不替代技术判断。",
-        },
-        {
             "goal_id": "review-evidence",
             "goal": "一手核对：scope=evidence，核对摘录数字与原文是否一致（任何内容席位可兼任）",
             "seat": "research",
@@ -624,24 +487,6 @@ def goals(specialty: str = "") -> list[dict]:
             "done_when": "reviews 追加一条 scope=evidence 的记录；不覆盖原核验结论",
             "not_this": "不借复核改原记录；不改 share/share_basis 原字段。"
                         "evidence scope 由技术/行研承担，原字段主落库。",
-        },
-        {
-            "goal_id": "review-evidence",
-            "goal": "一手核对：scope=evidence，核对模型/算力原文、口径与摘录",
-            "seat": "llm_compute",
-            "gap": len(in_slice(
-                judgment.for_reviewable(proj, "llm_compute", weight_only=True), "llm_compute")),
-            "gap_unit": "条待复核/可补 scope",
-            "commands": [
-                "python3 -m ic.desk reviewable 5 --json --seat llm_compute",
-                "# 只读盲态任务；独立查原文后再提交",
-                "python3 -m ic.desk review <ref_id> --tier <capability|holder|company> --scope evidence "
-                "--verdict <uphold|challenge|insufficient> --reason '<原文核对结论>' "
-                "--reviewer <你的标识> --seat llm_compute --specialty <model|...> --json",
-            ],
-            "done_when": "reviews 追加一条 scope=evidence 的记录；不覆盖原核验结论",
-            "not_this": "不借复核改原记录；不改 share/share_basis 或 capability_edges.verifiability；"
-                        "原文没有的数字不凭记忆补。",
         },
         {
             "goal_id": "review-structural",
@@ -695,7 +540,7 @@ def goals(specialty: str = "") -> list[dict]:
             "gap": None,
             "gap_unit": "",
             "commands": [
-                "python3 -m ic.desk goals --json --seat <technical|llm_compute|research|macro>",
+                "python3 -m ic.desk goals --json --seat <technical|research|macro>",
                 "python3 -m ic.desk status --json",
                 "python3 -m ic.desk guide --list --json",
             ],
@@ -789,8 +634,7 @@ def cmd_goals(a) -> int:
             lines += [f"    {c}" for c in g["commands"]]
             lines += [f"  完成判据：{g['done_when']}", f"  不要：{g['not_this']}", ""]
         lines.append("按专长切片：python3 -m ic.desk goals --json --group-by slice")
-        lines.append("机器可读：python3 -m ic.desk goals --json "
-                     "--seat <technical|llm_compute|research|macro>")
+        lines.append("机器可读：python3 -m ic.desk goals --json --seat <technical|research|macro>")
         return _emit("goals", data, lines)
     return _emit("goals", data, [])
 
@@ -852,7 +696,6 @@ def agent_manifest() -> dict:
             "manage_commands": [
                 "python3 -m ic.desk actors list --json",
                 "python3 -m ic.desk actors set <actor_id> --expert technical --specialty <领域专长> --json",
-                "python3 -m ic.desk actors set <actor_id> --expert llm_compute --specialty <领域专长> --json",
                 "python3 -m ic.desk actors set <actor_id> --expert research --json",
                 "python3 -m ic.desk actors set <actor_id> --expert macro --json",
                 "python3 -m ic.desk actors set <actor_id> --expert technical --inactive --json",
@@ -878,7 +721,7 @@ def agent_manifest() -> dict:
         },
         "workflow": [
             "0. 确认 actor 已指派：MCP 凭证 principal 在 work/actors.json 中 active，且席位/专长匹配本次任务",
-            "1. IC_SEAT=<technical|llm_compute|research|macro> python3 -m ic.desk agent --json  读清单",
+            "1. IC_SEAT=<technical|research|macro> python3 -m ic.desk agent --json  读清单",
             "2. python3 -m ic.desk goals --seat <席位> --json；按专长切片加 --specialty 或 --group-by slice",
             "3. python3 -m ic.desk next 5 --json --seat <席位>  取本席位按预算排序的待办",
             "4. python3 -m ic.desk show <ref_id> --json  看原始判断与应查出处",
@@ -895,7 +738,7 @@ def agent_manifest() -> dict:
         ],
         "commands": [
             {"cmd": "goals",
-             "args": ["--seat all|technical|llm_compute|research|macro", "--specialty?",
+             "args": ["--seat all|technical|research|macro", "--specialty?",
                       "--group-by flat|slice"],
              "purpose": "席位/切片 → 目标、缺口、命令、完成判据"},
             {"cmd": "board", "args": ["--seat?", "--specialty?"],
@@ -922,7 +765,7 @@ def agent_manifest() -> dict:
             {"cmd": "review", "args": ["ref_id", "--tier", "--scope", "--verdict", "--reason",
                                        "--reviewer", "--seat", "--actor", "--specialty",
                                        "--note", "--no-publish"],
-             "purpose": "追加 scope 复核意见：evidence 技术/行研/大模型+算力；technical 技术类专家且给专长；"
+             "purpose": "追加 scope 复核意见：evidence 技术/行研；technical 技术专家且给专长；"
                         "structural 宏观研究者。append-only，写完自动发布"},
             {"cmd": "set", "args": ["table", "row_id", "列=值 ...", "--seat", "--actor",
                                     "--specialty?", "--no-publish"],
@@ -1131,8 +974,7 @@ def cmd_next(a) -> int:
 def cmd_reviewable(a) -> int:
     seat = _seat_from(a)
     if not seat:
-        return _fail("reviewable",
-                     f"必须用 --seat {'|'.join(seats.content_seats())} 指定复核席位。")
+        return _fail("reviewable", "必须用 --seat technical|research|macro 指定复核席位。")
     try:
         seats.ensure_seat(seat)
     except seats.SeatError as e:
@@ -1158,7 +1000,7 @@ def cmd_reviewable(a) -> int:
         f"  python3 -m ic.desk review <ref_id> --tier {picked[0]['tier']} --scope <scope> \\",
         "      --verdict <uphold|challenge|insufficient> --reason '<依据>' \\",
         f"      --reviewer <你的标识> --seat {seat} --json"
-        + (" --specialty <专长>" if seats.requires_specialty(seat) else ""),
+        + (" --specialty <专长>" if seat == "technical" else ""),
     ]
     return _emit("reviewable", {"seat": seat, "total": len(all_items), "items": picked}, lines)
 
@@ -1899,23 +1741,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true", dest="json_top",
                     help="输出 JSON 信封 {ok, command, data|error}")
     ap.add_argument("--seat", dest="seat_top", default=None,
-                    help="内容席位：technical | llm_compute | research | macro（也可用 IC_SEAT）")
+                    help="内容席位：technical | research | macro（也可用 IC_SEAT）")
     ap.add_argument("--actor", dest="actor_top", default=None,
                     help="运行期 actor_id（也可用 IC_ACTOR；MCP 由凭证 principal 绑定）")
     ap.add_argument("--specialty", "--domain", dest="specialty_top", default=None,
-                    help="本次动作的领域专长（技术类专家写/复核；--domain 为兼容别名）")
+                    help="本次动作的领域专长（technical 写/复核；--domain 为兼容别名）")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", dest="json_sub",
                         help="输出 JSON 信封（与全局 --json 等价）")
     common.add_argument("--seat", dest="seat_sub", default=None,
-                        help="内容席位：technical | llm_compute | research | macro（也可用 IC_SEAT）")
+                        help="内容席位：technical | research | macro（也可用 IC_SEAT）")
     common.add_argument("--actor", dest="actor_sub", default=None,
                         help="运行期 actor_id（也可用 IC_ACTOR）")
     write_common = argparse.ArgumentParser(add_help=False)
     write_common.add_argument("--no-publish", action="store_true",
                               help="写回后不自动重建派生产物；全部写完后跑 publish")
     write_common.add_argument("--specialty", "--domain", dest="specialty_sub", default=None,
-                              help="本次动作的专长（技术类专家写/复核；--domain 为兼容别名）")
+                              help="本次动作的专长（technical 写/复核；--domain 为兼容别名）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("agent", parents=[common], help="面向 agent 的自描述清单（JSON）")
@@ -1925,7 +1767,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--group-by", choices=["flat", "slice"], default="flat",
                    help="flat（默认）或 slice：按 domain × expert_type × specialty 切片")
     p.add_argument("--specialty", "--domain", dest="specialty_sub", default="",
-                   help="只计算某领域专长的缺口（按专长授权的专家切片；--domain 兼容别名）")
+                   help="只计算某领域专长的缺口（technical 切片；--domain 兼容别名）")
 
     p = sub.add_parser("board", parents=[common],
                        help="协作看板：actor 指派与按 (domain, expert_type, specialty) 切片的目标/质量")
@@ -2031,10 +1873,10 @@ def main(argv: list[str] | None = None) -> int:
     a_set = asp.add_parser("set", parents=[common], help="新增/更新一条 actor 指派（可停用）")
     a_set.add_argument("actor_id")
     a_set.add_argument("--expert", required=True, choices=list(seats.content_seats()),
-                       help="专家类型（technical/llm_compute/research/macro）")
+                       help="专家类型（technical/research/macro）")
     a_set.add_argument("--specialty", "--domain", dest="actor_specialties",
                        action="append", default=[],
-                       help="可重复；技术类专家至少一个；须属于领域 specialties")
+                       help="可重复；technical 至少一个；须属于领域 specialties")
     a_set.add_argument("--inactive", action="store_true", help="停用该指派")
     a_set.add_argument("--no-publish", action="store_true", help="变更后不自动发布看板")
     a_rm = asp.add_parser("remove", parents=[common], help="移除一条 actor 指派")

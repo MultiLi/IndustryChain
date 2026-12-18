@@ -374,7 +374,6 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
                             onChange={(e) => setDraft({ ...draft, seat: e.target.value })}
                           >
                             <option value="technical">技术专家</option>
-                            <option value="llm_compute">大模型+算力专家</option>
                             <option value="research">行研专家</option>
                           </select>
                         </label>

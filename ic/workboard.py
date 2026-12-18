@@ -2,8 +2,7 @@
 
 数据来源全部现算：
 - 切片定义域：全局 ``experts/`` 的专家顺序 × 当前领域包 ``specialties``；
-  按专长授权/复核的专家类型（technical、llm_compute …）每个 specialty 一片；
-  其余类型（research/macro …）是全域切片（specialty 为空），未按专长声明时不制造假专长。
+  research/macro 是全域切片（specialty 为空），未按专长声明时不制造假专长。
 - 待核/结论/复核欠账：统一判断投影 + 当前领域 ``layer`` 映射的记录专长。
 - 实际产出：``actor_actions``（新写回，带 actor + profile_version）与历史
   ``evidence_links``/``reviews``（无 actor 时按 seat/scope 兼容归位）。
@@ -113,65 +112,6 @@ class SpecialtyIndex:
             return self.target_specialty(row.get("tier", ""), row.get("ref_id", ""))
         return ""
 
-    # ---- 归属与专长：由职责矩阵现算，不在看板里硬编码专家 id ----
-
-    def owner_type_for_layer(self, layer: str) -> str:
-        """某能力层（layer）的能力定义归属哪个专家类型（来自 responsibilities）。"""
-        layer = self._clean(layer)
-        if not layer:
-            return ""
-        owners = seats.row_owners("capabilities", {"layer": layer})
-        return owners[0] if owners else ""
-
-    def owner_type(self, tier: str, ref_id: str) -> str:
-        """该目标在生效矩阵下的归属专家类型。
-
-        capability 层按能力依赖 src（需方能力）的 layer 归属，其次 dst；
-        没有可判定 layer 的旧记录回退到该层 verify 的第一位责任席位。
-        holder/company 等按 verify 层归属。
-        """
-        if tier == "capability":
-            e = self.cap_edges.get(ref_id)
-            if e:
-                for layer in (self.cap_specialty(e.get("src", "")),
-                              self.cap_specialty(e.get("dst", ""))):
-                    owner = self.owner_type_for_layer(layer)
-                    if owner:
-                        return owner
-                return ""
-            cap = self.caps.get(ref_id)
-            if cap:
-                return self.owner_type_for_layer(cap.get("layer", ""))
-            return ""
-        owners = seats.verify_owners(tier)
-        return owners[0] if owners else ""
-
-    def specialty_for(self, tier: str, ref_id: str, expert_type: str) -> str:
-        """某专家类型负责该目标时对应的领域专长（特殊专长按归属层判定）。
-
-        对不按专长授权的类型返回空串。capability 层优先取该专家类型确实拥有的
-        layer（dst 优先，保持既有 technical 口径），否则回退记录本身 layer。
-        """
-        if not seats.requires_specialty(expert_type):
-            return ""
-        if tier == "capability":
-            e = self.cap_edges.get(ref_id)
-            if e:
-                dst = self.cap_specialty(e.get("dst", ""))
-                src = self.cap_specialty(e.get("src", ""))
-                for layer in (dst, src):
-                    if layer and expert_type in seats.row_owners(
-                            "capabilities", {"layer": layer}):
-                        return layer
-                return dst or src
-            return self.cap_specialty(ref_id)
-        if tier == "holder":
-            h = self.holders.get(ref_id)
-            return self.cap_specialty(h.get("capability_id", "")) if h else ""
-        if tier == "company":
-            return self.edge_specialty(self.edges.get(ref_id))
-        return self.target_specialty(tier, ref_id)
-
 
 def _data() -> dict:
     names = (
@@ -198,16 +138,15 @@ def record_specialty(tier: str, ref_id: str, data: dict | None = None) -> str:
 
 
 def slice_keys() -> list[tuple[str, str, str]]:
-    """按专家注册表顺序给出规范切片；按专长授权的类型每个领域 specialty 一片。"""
+    """按专家注册表顺序给出规范切片；technical 每个领域 specialty 一片。"""
     reg = experts.load()
-    specialty_types = set(seats.specialty_expert_types())
     out: list[tuple[str, str, str]] = []
     assigned_specs: dict[str, set[str]] = {}
     for a in actors.assignments(include_inactive=True):
-        if a["expert_type"] not in specialty_types:
+        if a["expert_type"] != "technical":
             assigned_specs.setdefault(a["expert_type"], set()).update(a["specialties"])
     for et in reg["order"]:
-        if et in specialty_types:
+        if et == "technical":
             for spec in seats.specialties():
                 out.append((config.DOMAIN, et, spec))
         else:
@@ -221,7 +160,7 @@ def slice_keys() -> list[tuple[str, str, str]]:
 def _slice_match(a: dict, et: str, spec: str) -> bool:
     if a["expert_type"] != et or not a["active"]:
         return False
-    if seats.requires_specialty(et):
+    if et == "technical":
         return spec in a["specialties"]
     if spec:
         return spec in a["specialties"]
@@ -233,7 +172,7 @@ def _stat_for(stats: dict[tuple[str, str], dict], et: str, spec: str,
     key = (et, spec)
     if key in stats:
         return stats[key]
-    if not seats.requires_specialty(et):
+    if et != "technical":
         return stats.get((et, ""))
     return None
 
@@ -247,10 +186,11 @@ def dashboard(goals_provider=None) -> dict:
     active = [a for a in assignments if a["active"]]
     reg = experts.load()
     profiles = reg["profiles"]
-    specialty_types = set(seats.specialty_expert_types())
 
     stats: dict[tuple[str, str], dict] = {}
     for dom, et, spec in slice_keys():
+        if et != "technical" and (et, spec) not in stats:
+            pass
         stats[(et, spec)] = {
             "domain": dom,
             "expert_type": et,
@@ -277,28 +217,26 @@ def dashboard(goals_provider=None) -> dict:
         "verifications", "reviews_submitted", "evidence_links",
         "evidence_total", "evidence_covered", "evidence_missing", "actions",
     ), 0)
-    # 非专长类别的 assigned spec 切片在 slice_keys 已加入；若 actor 在任务
+    # 非 technical 的 assigned spec 切片在 slice_keys 已加入；若 actor 在任务
     # 期间改变专长，历史动作仍按动作当时的 specialty 归到基础切片，不丢账。
 
     for q in data["_queue"]:
         if (q.get("decision") or "").strip():
             continue
         tier = q.get("tier", "")
-        ref = q.get("ref_id", "")
-        et = idx.owner_type(tier, ref)
-        spec = idx.specialty_for(tier, ref, et) if et else ""
-        stat = _stat_for(stats, et, spec) if et else None
+        et = "technical" if tier == "capability" else "research"
+        spec = idx.target_specialty(tier, q.get("ref_id", "")) if et == "technical" else ""
+        stat = _stat_for(stats, et, spec)
         if stat is None:
             unattributed["pending"] += 1
         else:
             stat["quality"]["pending"] += 1
 
-    structural_owners = seats.review_scope_owners("structural")
-    macro_stat = stats.get((structural_owners[0], "")) if structural_owners else None
+    macro_stat = stats.get(("macro", ""))
     for t in proj["targets"]:
-        et = idx.owner_type(t["tier"], t["ref_id"])
-        spec = idx.specialty_for(t["tier"], t["ref_id"], et) if et else ""
-        stat = _stat_for(stats, et, spec) if et else None
+        et = "technical" if t["tier"] == "capability" else "research"
+        spec = idx.target_specialty(t["tier"], t["ref_id"]) if et == "technical" else ""
+        stat = _stat_for(stats, et, spec)
         wb = bool(t["weight_bearing"])
         covered = bool(t["covered"])
         if stat is None:
@@ -342,10 +280,11 @@ def dashboard(goals_provider=None) -> dict:
 
     for link in data["evidence_links"]:
         et = link.get("seat", "")
-        if et not in profiles:
+        if et not in ("technical", "research"):
             unattributed["evidence_links"] += 1
             continue
-        spec = idx.specialty_for(link.get("tier", ""), link.get("ref_id", ""), et)
+        spec = idx.target_specialty(link.get("tier", ""), link.get("ref_id", "")) \
+            if et == "technical" else ""
         stat = _stat_for(stats, et, spec)
         if stat is None:
             unattributed["evidence_links"] += 1
@@ -362,11 +301,10 @@ def dashboard(goals_provider=None) -> dict:
         and str(link.get("raw_id") or "").strip()
     }
     for tier, table in judgment.EVIDENCE_TIERS:
+        et = "technical" if tier == "capability" else "research"
         for row in data.get(table, []):
-            ref = str(row.get("id") or "").strip()
-            et = idx.owner_type(tier, ref)
-            spec = idx.specialty_for(tier, ref, et) if et else ""
-            stat = _stat_for(stats, et, spec) if et else None
+            spec = idx.row_specialty(table, row) if et == "technical" else ""
+            stat = _stat_for(stats, et, spec)
             target = stat["quality"] if stat is not None else unattributed
             target["evidence_total"] += 1
             if (tier, str(row.get("id") or "").strip()) in linked:
@@ -392,7 +330,7 @@ def dashboard(goals_provider=None) -> dict:
             et, spec = "macro", ""
         elif scope == "evidence":
             rows = by_actor.get(reviewer, [])
-            for candidate in ("research", "technical", *reg["order"]):
+            for candidate in ("research", "technical"):
                 if any(x["expert_type"] == candidate for x in rows):
                     et = candidate
                     break
@@ -406,7 +344,7 @@ def dashboard(goals_provider=None) -> dict:
     out_slices = []
     for key in sorted(stats, key=lambda k: (
         reg["order"].index(k[0]),
-        seats.specialties().index(k[1]) if k[0] in specialty_types and k[1] else -1,
+        seats.specialties().index(k[1]) if k[0] == "technical" else -1,
         k[1],
     )):
         item = stats[key]

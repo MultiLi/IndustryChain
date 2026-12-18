@@ -299,32 +299,9 @@ def for_reviewable(proj: dict, seat: str, limit: int | None = None,
                    weight_only: bool = False) -> list[dict]:
     """按席位筛待复核任务；输出盲态字段（不含原 verdict/note/摘录、也不含已有复核理由）。
 
-    资格由全局专家 profile 的 review_scopes 与领域职责编译的生效矩阵决定：
-    evidence 由技术类/行研等具备该 scope 的席位兼任；technical 由技术类专家
-    （technical / llm_compute … 须声明 specialty）承担；structural 由 macro 承担。
-    不在这里硬编码专家 id——新增专家类型只改 profile 与领域职责。
+    资格：evidence 所有内容席位；technical 仅 technical（但 technical 资格的目标
+    必须已被归到该席位的可复核范围）；structural 仅 macro。
     """
-    from . import seats
-
-    scope_owners = {
-        scope: seats.review_scope_owners(scope)
-        for scope in tables.enums().get("review_scope", [])
-    }
-    qualified = any(seat in owners for owners in scope_owners.values())
-
-    def can_fill(missing: list[str]) -> bool:
-        for scope in missing:
-            if scope == "evidence_or_technical":
-                if any(seat in scope_owners.get(x, ())
-                       for x in ("evidence", "technical")):
-                    return True
-            elif scope == "any_scope":
-                if qualified:
-                    return True
-            elif seat in scope_owners.get(scope, ()):
-                return True
-        return False
-
     out = []
     for t in proj["targets"]:
         if weight_only and not t["weight_bearing"]:
@@ -333,12 +310,17 @@ def for_reviewable(proj: dict, seat: str, limit: int | None = None,
         if not missing:
             continue
         if t["weight_bearing"]:
-            # 只为本席位确实具备资格、且落在缺口里的 scope 出任务；
-            # 只剩 structural 缺口时技术/行研类席位补不了，反之亦然。
-            if not can_fill(missing):
+            if seat == "macro":
+                if "structural" not in missing:
+                    continue
+            elif seat in ("technical", "research"):
+                # 只剩 structural 缺口时，非宏观席位补不了这个缺口
+                if missing == ["structural"]:
+                    continue
+            else:
                 continue
         else:
-            if not qualified:
+            if seat not in ("technical", "research", "macro"):
                 continue
         out.append({
             "tier": t["tier"],

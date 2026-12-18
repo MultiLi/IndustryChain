@@ -1,6 +1,6 @@
 ---
 name: industrychain-content-production
-description: IndustryChain Studio 内容生产 skill（MCP 封装）。供技术专家（technical）、大模型+算力专家（llm_compute）或行研专家（research）通过 Studio MCP 工具 studio_* 执行按席位核验、补本席位负责的判断列、追加状态观测与预测、新增结构数据、纠正已写入值；候选能力判决归技术类专家。内容生产不是复核；复核加载 industrychain-content-review。宏观研究者不写数据字段。先读 industrychain-content 确认席位。
+description: IndustryChain Studio 内容生产 skill（MCP 封装）。供技术专家（technical）或行研专家（research）通过 Studio MCP 工具 studio_* 执行按席位核验、补本席位负责的判断列、追加状态观测与预测、新增结构数据、纠正已写入值；候选能力判决归技术专家。内容生产不是复核；复核加载 industrychain-content-review。宏观研究者不写数据字段。先读 industrychain-content 确认席位。
 description_en: MCP tool workflow for IndustryChain Studio content production — seat-scoped verification, owned-field filling, append-only observations/predictions, structural adds, amendments, and candidate decisions via studio_* MCP tools. Not review; macro writes no judgment fields.
 agent_created: true
 ---
@@ -15,9 +15,8 @@ agent_created: true
 
 分工原则见 `docs/COLLAB.md`，可执行权限由全局专家注册表 `experts/` 与领域职责
 `domains/<domain>/responsibilities.json` 编译（见 `docs/EXPERTS.md`）。
-席位：`technical` 技术专家、`llm_compute` 大模型+算力专家（技术类，须 `specialty`）、
-`research` 行研专家、`macro` 宏观研究者。
-**宏观研究者不写判断字段**；需要写数据时是 `technical`、`llm_compute` 或 `research`。
+席位三选一：`technical` 技术专家、`research` 行研专家、`macro` 宏观研究者。
+**宏观研究者不写判断字段**；需要写数据时只可能是 `technical` 或 `research`。
 
 - 先 `tools/list` 找到 `studio_*` 工具；MCP 凭证由宿主配置（Bearer），服务端绑定 `principal`
   和它被授予的写席位。工具参数里的 `seat` 必须显式给出，且不能越出凭证授予的席位集合；
@@ -56,16 +55,11 @@ agent_created: true
 | 核验 `studio_verify.tier` | `capability` | `holder`、`company` |
 | 捕获原文原件 `studio_capture` | **可**（核验前先落 raw） | **可**（核验前先落 raw） |
 
-**`llm_compute` 大模型+算力专家**（技术类，actor 须至少声明一个领域 `specialty`）：
-拥有 `capabilities.layer=model` 的模型/负载能力定义；与 `technical` 共写 `capability_edges`
-（大模型训练/推理负载 → 芯片、数据中心能力）、`tier_basis=capability|state` 的预测与承重假设，
-并与 `technical` 共担 `capability` 层核验；可 `capture`、`studio_decide`，可做 `evidence` 与
-`technical` 复核（`technical` 必须带领域 `specialty`）。不写硬件层能力定义、公司关系/能力持有、
-`share`/`strength`、`buffers`、`state_vars`。完整字段归属以 `studio://schema/manifest` 与
-`studio_goals {"seat":"llm_compute"}` 现算结果为准。
-
 跨表：`evidence` 等级与 `verify_by` 随核验席（`capability` 技术；`holder`／`company` 行研；登记类随登记席）；
-`source_expect`、`note` 是技术类／行研可补充的公共注释；改已有值都走 `studio_amend`。宏观研究者不写任何数据字段。
+`source_expect`、`note` 是技术／行研可补充的公共注释；改已有值都走 `studio_amend`。宏观研究者不写任何数据字段。
+**大模型+算力专家**是 `technical` 席位下的领域专长 `llm_compute`（不是新席位）：仍按上表
+`technical` 的字段归属与 `--specialty` 机制执行；其大模型算法演进→训练/推理负载→芯片/数据中心
+能力依赖的领域战术见 `domains/ai-compute/playbooks/technical.md` 的 `llm_compute` 一节。
 **复核不是本 skill 内容**：任何内容席位不应为了表达异议去重跑 `studio_verify`；复核加载 `industrychain-content-review`。
 以上枚举随领域包变化；不确定时用 `studio_guide` 与 `studio://schema/enums` 读当前真源。
 

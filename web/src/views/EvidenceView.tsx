@@ -12,7 +12,6 @@ interface Props {
 
 const SEAT_NAMES: Record<string, string> = {
   technical: '技术专家',
-  llm_compute: '大模型+算力专家',
   research: '行研专家',
   macro: '宏观研究者',
 }

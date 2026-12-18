@@ -118,8 +118,8 @@ def _validate_data(data: Any) -> list[str]:
             bad = sorted(set(specs) - spec_set)
             if bad:
                 errors.append(f"{where}.specialties 含领域包未声明的专长 {bad}")
-            if seats.requires_specialty(et) and not specs:
-                errors.append(f"{where} {et} 指派必须至少声明一个 specialty")
+            if et == "technical" and not specs:
+                errors.append(f"{where} technical 指派必须至少声明一个 specialty")
         if not isinstance(a["active"], bool):
             errors.append(f"{where}.active 必须是布尔值")
         key = (str(aid), et, str(a["domain"]))
@@ -299,7 +299,7 @@ def authorize(actor_id: str, expert_type: str, specialty: str = "",
         raise ActorError(
             f"actor {aid!r} 尚未在领域 {dom!r} 被指派为 {et!r}，不能执行该动作。{hint}"
             f"由管理员登记：python3 -m ic.desk actors set {aid} --expert {et}"
-            + (" --specialty <专长>" if seats.requires_specialty(et) else "")
+            + (" --specialty <专长>" if et == "technical" else "")
         )
     a = mine[0]
     if not a["active"]:
@@ -364,17 +364,15 @@ def _seed_test_data() -> dict:
     def row(aid: str, et: str, sp: list[str] | None = None) -> dict:
         return {
             "actor_id": aid, "expert_type": et, "domain": config.DOMAIN,
-            "specialties": list(specs if sp is None and seats.requires_specialty(et) else (sp or [])),
+            "specialties": list(specs if sp is None and et == "technical" else (sp or [])),
             "active": True,
         }
 
     rows = [
         row("tester", "technical", specs),
-        row("tester", "llm_compute", specs),
         row("tester", "research"),
         row("tester", "macro"),
         row("reviewer", "technical", specs),
-        row("reviewer", "llm_compute", specs),
         row("reviewer", "research"),
         row("reviewer", "macro"),
         row("research-only", "research"),
@@ -383,7 +381,6 @@ def _seed_test_data() -> dict:
         row("macro-1", "macro"),
         row("tech-1", "technical", specs),
         row("ci-technical", "technical", first),
-        row("llm-1", "llm_compute", specs),
     ]
     return {
         "version": CONTROL_VERSION,
@@ -423,7 +420,7 @@ def from_ledger() -> dict:
                 skipped.get(aid or "<blank>", {}).get("invalid_or_unknown", 0) + 1
             )
             return
-        vals = [s for s in (more or []) if s in specs] if seats.requires_specialty(et) else []
+        vals = [s for s in (more or []) if s in specs] if et == "technical" else []
         found.setdefault((aid, et), set()).update(vals)
 
     try:
@@ -434,12 +431,12 @@ def from_ledger() -> dict:
     for link in tables.read_table("evidence_links"):
         aid = (link.get("reviewer") or "").strip()
         seat = (link.get("seat") or "").strip()
-        if seat not in reg["profiles"] or "capture" not in reg["profiles"][seat]["actions"]:
+        if seat not in ("technical", "research"):
             skipped.setdefault(aid or "<blank>", {}).setdefault("unknown_seat", 0)
             skipped[aid or "<blank>"]["unknown_seat"] += 1
             continue
         more: list[str] = []
-        if seats.requires_specialty(seat) and workboard is not None:
+        if seat == "technical" and workboard is not None:
             spec = workboard.record_specialty(link.get("tier", ""), link.get("ref_id", ""))
             if spec:
                 more.append(spec)
@@ -472,15 +469,14 @@ def from_ledger() -> dict:
     rows = []
     unresolved_technical = []
     for (aid, et), specs_found in sorted(found.items()):
-        if seats.requires_specialty(et) and not specs_found:
+        if et == "technical" and not specs_found:
             unresolved_technical.append(aid)
             continue
         rows.append({
             "actor_id": aid,
             "expert_type": et,
             "domain": config.DOMAIN,
-            "specialties": (normalize_specialties(list(specs_found))
-                            if seats.requires_specialty(et) else []),
+            "specialties": normalize_specialties(list(specs_found)) if et == "technical" else [],
             "active": True,
         })
     for aid in unresolved_technical:

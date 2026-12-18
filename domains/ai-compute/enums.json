@@ -2,7 +2,7 @@
   "layer": [
     "equipment", "material", "substrate", "foundry", "osat", "memory",
     "design", "eda_ip", "interconnect", "system", "thermal_power",
-    "cloud", "model", "utility"
+    "cloud", "model", "utility", "llm_compute"
   ],
   "edge_type": ["tech", "supply", "infra", "capital", "compat"],
   "evidence": ["A", "B", "C", "D", "E"],

@@ -258,12 +258,12 @@ MCP 挂在同一个工作台服务端 `POST /mcp`（与前端共用端口与进�
 
 ```bash
 # 环境变量
-IC_MCP_TOKEN='<至少16字符随机令牌>' IC_MCP_SEATS=technical,llm_compute,research,macro make preview ENV=test
+IC_MCP_TOKEN='<至少16字符随机令牌>' IC_MCP_SEATS=technical,research,macro make preview ENV=test
 # 或仓外凭证文件（prod launchd 自动读取；chmod 600）
-python3 -m tools.mcp_auth init --seats technical,llm_compute,research,macro --principal local-editor
+python3 -m tools.mcp_auth init --seats technical,research,macro --principal local-editor
 ```
 
-写工具显式带 `seat`（`technical|llm_compute|research|macro`），服务端先校验 MCP 凭证授予的席位集合，再由
+写工具显式带 `seat`（`technical|research|macro`），服务端先校验 MCP 凭证授予的席位集合，再由
 领域专家/职责矩阵校验字段/行/scope/层归属；读工具任意有效凭证可用（贡献者同时是读者）。
 凭证 `principal` 还必须作为运行期 actor 在 `<环境>/work/actors.json` 中存在 active 指派，且 expert_type、
 domain、specialties[] 与本次动作匹配（专长多选时必须显式 `specialty`）。`mcp/auth.json` 支持

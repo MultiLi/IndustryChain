@@ -40,7 +40,7 @@ class _ActorsFile(unittest.TestCase):
         auth = actors.authorize("tech-a", "technical")
         self.assertEqual(auth["specialty"], "memory")
         self.assertEqual(auth["profile_version"], 1)
-        self.assertEqual(auth["expert_registry_version"], 2)
+        self.assertEqual(auth["expert_registry_version"], 1)
         actors.upsert("tech-b", "technical", ["memory", "foundry"])
         with self.assertRaises(actors.ActorError) as ctx:
             actors.authorize("tech-b", "technical")
@@ -60,29 +60,23 @@ class _ActorsFile(unittest.TestCase):
         with self.assertRaises(actors.ActorError):
             actors.authorize("res-a", "technical")
 
-    def test_llm_compute_assignment_requires_specialty_and_binds_actor(self):
-        with self.assertRaises(actors.ActorError):
-            actors.upsert("llm-a", "llm_compute", [])
-        rec = actors.upsert("llm-a", "llm_compute", ["model", "cloud"])
-        self.assertEqual(rec["specialties"], ["cloud", "model"])
-        with self.assertRaises(actors.ActorError):
-            actors.authorize("llm-a", "llm_compute")
-        auth = actors.authorize("llm-a", "llm_compute", "model")
-        self.assertEqual((auth["actor_id"], auth["expert_type"], auth["domain"],
-                          auth["specialty"], auth["profile_version"],
-                          auth["expert_registry_version"]),
-                         ("llm-a", "llm_compute", config.DOMAIN, "model", 1, 2))
-        with self.assertRaises(actors.ActorError):
-            actors.authorize("llm-a", "llm_compute", "memory")
-        with self.assertRaises(actors.ActorError):
-            actors.authorize("llm-a", "technical", "model")
-
     def test_inactive_assignment_is_rejected(self):
         actors.upsert("res-a", "research")
         actors.upsert("res-a", "research", active=False)
         with self.assertRaises(actors.ActorError) as ctx:
             actors.authorize("res-a", "research")
         self.assertIn("停用", str(ctx.exception))
+
+    def test_llm_compute_is_regular_technical_specialty_not_a_new_seat(self):
+        rec = actors.upsert("llm-a", "technical", ["llm_compute"])
+        self.assertEqual(rec["expert_type"], "technical")
+        self.assertEqual(rec["specialties"], ["llm_compute"])
+        auth = actors.authorize("llm-a", "technical")
+        self.assertEqual((auth["actor_id"], auth["expert_type"], auth["specialty"],
+                          auth["profile_version"], auth["expert_registry_version"]),
+                         ("llm-a", "technical", "llm_compute", 1, 1))
+        with self.assertRaises(actors.ActorError):
+            actors.upsert("llm-a", "llm_compute", ["llm_compute"])
 
     def test_invalid_actor_or_specialty_is_rejected(self):
         for bad in ("", "Alice", "../x"):
@@ -166,7 +160,7 @@ class _WriteEnv(unittest.TestCase):
         self.assertEqual(captured[-1]["action"], "capture")
         self.assertEqual(captured[-1]["actor_id"], "research-a")
         self.assertEqual(captured[-1]["profile_version"], "1")
-        self.assertEqual(captured[-1]["expert_registry_version"], "2")
+        self.assertEqual(captured[-1]["expert_registry_version"], "1")
         self.assertEqual(captured[-1]["specialty"], "")
 
         content.verify("company", ref, "promote", "NVIDIA 依赖 TSMC 制造绝大部分晶圆",
@@ -177,7 +171,7 @@ class _WriteEnv(unittest.TestCase):
         self.assertEqual(last["ref_id"], ref)
         self.assertEqual(last["actor_id"], "research-a")
         self.assertEqual(last["profile_version"], "1")
-        self.assertEqual(last["expert_registry_version"], "2")
+        self.assertEqual(last["expert_registry_version"], "1")
         self.assertEqual(last["domain"], config.DOMAIN)
 
         # 无 actor / 未登记 actor 的写回在任何数据变更前被拒
@@ -233,90 +227,6 @@ class _WriteEnv(unittest.TestCase):
         with self.assertRaises(content.ContentError):
             content.set_fields("edges", "E001", {"verifiability": "disclosed"},
                                seat="research", actor="tech-a")
-
-    def test_llm_compute_workflow_model_capability_dependency_verify_and_review(self):
-        actors.upsert("llm-a", "llm_compute", ["model", "cloud"])
-        actors.upsert("llm-b", "llm_compute", ["model"])
-        content.add_row("capabilities", {
-            "id": "llm-training", "name": "LLM Training Workload",
-            "name_zh": "大模型训练负载", "kind": "capacity", "layer": "model",
-            "spec": "预训练/后训练负载：计算、显存与互联需求",
-        }, seat="llm_compute", actor="llm-a", specialty="model")
-        rec = self.actions()[-1]
-        self.assertEqual((rec["action"], rec["actor_id"], rec["expert_type"],
-                          rec["specialty"], rec["profile_version"],
-                          rec["expert_registry_version"]),
-                         ("add", "llm-a", "llm_compute", "model", "1", "2"))
-        # 模型层能力只归 llm_compute；其他 layer 仍归 technical，互相不能越界
-        with self.assertRaises(content.ContentError):
-            content.add_row("capabilities", {
-                "id": "bad-model", "name": "Bad Model", "kind": "capacity", "layer": "memory",
-            }, seat="llm_compute", actor="llm-a", specialty="model")
-        content.add_row("capabilities", {
-            "id": "hbm", "name": "HBM", "name_zh": "HBM 高带宽存储",
-            "kind": "process", "layer": "memory",
-        }, seat="technical", actor="tech-a", specialty=seats.specialties()[0])
-        with self.assertRaises(content.ContentError):
-            content.add_row("capabilities", {
-                "id": "bad-model", "name": "Bad Model", "kind": "capacity", "layer": "model",
-            }, seat="technical", actor="tech-a", specialty=seats.specialties()[0])
-        # 两席共写 capability_edges：llm_compute 可建"模型训练→HBM"的依赖边
-        content.add_row("capability_edges", {
-            "id": "CE900", "src": "llm-training", "dst": "hbm", "relation": "requires",
-            "item": "大模型训练依赖 HBM 容量与带宽", "subst_level": "4", "evidence": "B",
-        }, seat="llm_compute", actor="llm-a", specialty="model")
-        content.set_fields("capability_edges", "CE900", {"lead_time_months": "12"},
-                           seat="llm_compute", actor="llm-a", specialty="model")
-        # 技术判断复核：llm_compute 在声明 specialty 后可由独立 actor 盲态复核 capability 记录
-        src = self.dir / "model-paper.txt"
-        src.write_text("技术报告：大模型训练依赖 HBM 容量与带宽，HBM 供给爬坡需要时间。",
-                       encoding="utf-8")
-        rid = raw.capture_file(str(src), "llm_compute", actor="llm-a",
-                               specialty="model")["id"]
-        content.verify("capability", "CE900", "promote",
-                       "大模型训练依赖 HBM 容量与带宽", "核验人L", seat="llm_compute",
-                       raw_id=rid, actor="llm-a", specialty="model")
-        last = self.actions()[-1]
-        self.assertEqual((last["action"], last["expert_type"], last["specialty"],
-                          last["ref_id"], last["profile_version"],
-                          last["expert_registry_version"]),
-                         ("verify", "llm_compute", "model", "CE900", "1", "2"))
-        content.review("capability", "CE900", "uphold", "独立复核L",
-                       "模型负载与显存/带宽约束一致", scope="technical",
-                       seat="llm_compute", specialty="model", actor="llm-b")
-        review = tables.read_table("reviews")[-1]
-        self.assertEqual((review["scope"], review["reviewer_domain"], review["ref_id"]),
-                         ("technical", "model", "CE900"))
-        # 预测/假设归 capability|state 共写；holder/company 仍归行研，llm_compute 不越权
-        content.append_row("predictions", {
-            "id": "P900", "created": "2026-12-19", "tier_basis": "capability",
-            "basis_refs": "CE900", "claim": "推理负载推动显存带宽需求上升",
-            "mechanism": "长上下文与 KV cache 增大显存带宽压力",
-            "horizon_date": "2027-12-31", "falsifier": "推理单位 token 显存带宽需求下降",
-            "confidence": "medium", "status": "open",
-        }, seat="llm_compute", actor="llm-a", specialty="model")
-        with self.assertRaises(content.ContentError):
-            content.append_row("predictions", {
-                "id": "P901", "created": "2026-12-19", "tier_basis": "company",
-                "basis_refs": "E001", "claim": "x", "mechanism": "y",
-                "horizon_date": "2027-12-31", "falsifier": "z",
-                "confidence": "low", "status": "open",
-            }, seat="llm_compute", actor="llm-a", specialty="model")
-        # 不写公司份额/强度、能力持有、缓冲与状态观测
-        for table, row_id, values in (
-            ("edges", "E001", {"strength": "90%", "strength_basis": "x"}),
-            ("capability_holders", "H001", {"share": "50%", "share_basis": "x"}),
-            ("buffers", "B001", {"inventory_months": "2"}),
-        ):
-            rows = tables.read_table(table)
-            if not rows:
-                continue
-            target = next((r for r in rows if r["id"] == row_id), None)
-            if target is None:
-                continue
-            with self.assertRaises(content.ContentError):
-                content.set_fields(table, row_id, values, seat="llm_compute",
-                                   actor="llm-a", specialty="model")
 
     def test_workboard_slices_goals_and_quality_are_partitioned(self):
         ref = self.pending_company()
@@ -374,7 +284,7 @@ class DomainAssets(unittest.TestCase):
     def test_ai_compute_has_playbooks_sources_and_manifest_refs(self):
         self.assertEqual(domain.asset_errors(), [])
         pbs = domain.playbooks()
-        self.assertEqual(set(pbs), {"technical", "research", "macro", "llm_compute"})
+        self.assertEqual(set(pbs), {"technical", "research", "macro"})
         for meta in pbs.values():
             self.assertTrue(meta["path"].endswith(".md"))
         srcs = domain.sources()
@@ -385,23 +295,20 @@ class DomainAssets(unittest.TestCase):
         self.assertIn("skhynix-ir", memory_sources)
         self.assertNotIn("tsmc-ir", memory_sources)
         self.assertIn("tsmc-ir", {s["id"] for s in domain.sources_for("research", "memory")})
-        llm_sources = {s["id"] for s in domain.sources_for("llm_compute", "model")}
+        llm_sources = {s["id"] for s in domain.sources_for("technical", "llm_compute")}
         self.assertIn("model-technical-reports", llm_sources)
+        self.assertIn("datacenter-engineering", llm_sources)
         self.assertIn("nvidia-ir", llm_sources)
-        self.assertNotIn("tsmc-ir", llm_sources)
-        self.assertIn("tsmc-ir", {s["id"] for s in domain.sources_for("llm_compute", "osat")})
+        self.assertIn("tsmc-ir", llm_sources)
 
         m = desk.agent_manifest()
         self.assertIn("actor_control_plane", m)
+        self.assertIn("llm_compute", m["specialties"])
+        self.assertNotIn("llm_compute", m["expert_registry"]["order"])
         self.assertTrue(m["playbooks"]["technical"]["global"].endswith("experts/technical/playbook.md"))
         self.assertTrue(m["playbooks"]["technical"]["domain"].endswith(
             "domains/ai-compute/playbooks/technical.md"))
         self.assertTrue(m["playbooks"]["technical"]["sources"])
-        self.assertTrue(m["playbooks"]["llm_compute"]["global"].endswith(
-            "experts/llm_compute/playbook.md"))
-        self.assertTrue(m["playbooks"]["llm_compute"]["domain"].endswith(
-            "domains/ai-compute/playbooks/llm_compute.md"))
-        self.assertTrue(m["playbooks"]["llm_compute"]["sources"])
 
     def test_invalid_optional_assets_are_rejected(self):
         with tempfile.TemporaryDirectory() as td:

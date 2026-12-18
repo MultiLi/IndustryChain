@@ -1,7 +1,7 @@
 # AI 算力领域检索来源（领域战术层；不是判断结论，也不自动抓取）。
 # 来源按专家类型/技术专长提示优先核对对象；URL 仅指向公开入口，
 # 具体数字、期间、口径一律回到 raw 原件与逐字摘录。
-version = 1
+version = 2
 
 [[sources]]
 id = "sec-edgar"
@@ -9,7 +9,7 @@ title = "美国 SEC EDGAR 披露检索"
 url = "https://www.sec.gov/edgar/search/"
 purpose = "核对美国上市公司的年报、季报、8-K 与风险因素原文及披露日期"
 kind = "filing"
-expert_types = ["technical", "research", "llm_compute"]
+expert_types = ["technical", "research"]
 notes = "先确认提交主体 CIK、财年期间与附件，避免把母公司/子公司或不同年度混引。"
 
 [[sources]]
@@ -18,8 +18,8 @@ title = "台积电投资人关系与法说会"
 url = "https://investor.tsmc.com/english/"
 purpose = "核对先进制程/成熟制程产能、资本开支、先进封装与客户结构的一手披露"
 kind = "company_ir"
-expert_types = ["technical", "research", "llm_compute"]
-specialties = ["foundry", "osat", "interconnect", "equipment", "material", "substrate"]
+expert_types = ["technical", "research"]
+specialties = ["foundry", "osat", "interconnect", "equipment", "material", "substrate", "llm_compute"]
 notes = "月营收、季度法说会与年报口径分别记录；产能与营收不可直接换算。"
 
 [[sources]]
@@ -28,8 +28,8 @@ title = "NVIDIA 投资人关系"
 url = "https://investor.nvidia.com/"
 purpose = "核对加速计算系统、数据中心需求、供应约束与代工/存储供应链的一手披露"
 kind = "company_ir"
-expert_types = ["technical", "research", "llm_compute"]
-specialties = ["model", "system", "interconnect", "thermal_power", "cloud", "memory"]
+expert_types = ["technical", "research"]
+specialties = ["system", "interconnect", "thermal_power", "cloud", "memory", "llm_compute"]
 notes = "区分数据中心营收、出货系统口径与供应承诺；不要把需求指引当已实现产能。"
 
 [[sources]]
@@ -38,8 +38,8 @@ title = "SK hynix 投资人关系"
 url = "https://www.skhynix.com/ir/"
 purpose = "核对 HBM/DRAM 资本开支、产能、良率与客户认证的一手披露"
 kind = "company_ir"
-expert_types = ["technical", "research", "llm_compute"]
-specialties = ["memory", "interconnect", "system"]
+expert_types = ["technical", "research"]
+specialties = ["memory", "interconnect", "system", "llm_compute"]
 
 [[sources]]
 id = "samsung-ir"
@@ -47,8 +47,8 @@ title = "Samsung Electronics 投资人关系"
 url = "https://www.samsung.com/global/ir/"
 purpose = "核对存储器、代工与先进封装的产能、资本开支及季度经营口径"
 kind = "company_ir"
-expert_types = ["technical", "research", "llm_compute"]
-specialties = ["memory", "foundry", "osat", "system"]
+expert_types = ["technical", "research"]
+specialties = ["memory", "foundry", "osat", "system", "llm_compute"]
 
 [[sources]]
 id = "micron-ir"
@@ -56,8 +56,8 @@ title = "Micron 投资人关系"
 url = "https://investors.micron.com/"
 purpose = "核对 HBM/DRAM 产品代际、产能建设、良率与资本开支的一手披露"
 kind = "company_ir"
-expert_types = ["technical", "research", "llm_compute"]
-specialties = ["memory", "interconnect", "system"]
+expert_types = ["technical", "research"]
+specialties = ["memory", "interconnect", "system", "llm_compute"]
 
 [[sources]]
 id = "asml-ir"
@@ -65,7 +65,7 @@ title = "ASML 投资人关系"
 url = "https://www.asml.com/en/investors"
 purpose = "核对光刻设备出货、在手订单、交期与技术路线的一手披露"
 kind = "company_ir"
-expert_types = ["technical", "research", "llm_compute"]
+expert_types = ["technical", "research"]
 specialties = ["equipment", "foundry", "memory", "material"]
 
 [[sources]]
@@ -74,8 +74,8 @@ title = "AMD 投资人关系"
 url = "https://ir.amd.com/"
 purpose = "核对加速器产品代际、数据中心营收与供应/封装依赖的披露"
 kind = "company_ir"
-expert_types = ["technical", "research", "llm_compute"]
-specialties = ["design", "cloud", "system", "interconnect"]
+expert_types = ["technical", "research"]
+specialties = ["design", "cloud", "system", "interconnect", "llm_compute"]
 
 [[sources]]
 id = "intel-ir"
@@ -83,8 +83,8 @@ title = "Intel 投资人关系"
 url = "https://www.intc.com/"
 purpose = "核对代工与先进封装路线、资本开支及制程节点披露"
 kind = "company_ir"
-expert_types = ["technical", "research", "llm_compute"]
-specialties = ["foundry", "design", "equipment", "osat", "substrate"]
+expert_types = ["technical", "research"]
+specialties = ["foundry", "design", "equipment", "osat", "substrate", "llm_compute"]
 
 [[sources]]
 id = "semi-market-data"
@@ -102,8 +102,8 @@ title = "大模型技术报告与论文（arXiv / 实验室官方研究页）"
 url = "https://arxiv.org/"
 purpose = "核对模型架构、训练/后训练范式、上下文/精度与推理负载的原文、版本与算力假设"
 kind = "technical_paper"
-expert_types = ["llm_compute", "technical"]
-specialties = ["model", "cloud", "system"]
+expert_types = ["technical"]
+specialties = ["llm_compute", "model", "cloud", "system"]
 notes = "预印本与厂商技术报告须核对版本、模型规模/激活参数、训练与推理口径及硬件/集群假设；营销性能数字不得直接当产能或需求。"
 
 [[sources]]
@@ -112,6 +112,6 @@ title = "数据中心与加速集群工程文档（厂商官方规格）"
 url = "https://www.nvidia.com/en-us/data-center/"
 purpose = "核对加速卡、片间互联、集群网络、机柜功率密度、供配电与散热方案的官方规格"
 kind = "vendor_docs"
-expert_types = ["llm_compute", "technical"]
-specialties = ["system", "interconnect", "thermal_power", "utility", "cloud"]
+expert_types = ["technical"]
+specialties = ["llm_compute", "system", "interconnect", "thermal_power", "utility", "cloud"]
 notes = "区分单卡/单机规格与集群实测，理论峰值不等于有效吞吐；厂商文档需与披露、原始规格交叉核对。"

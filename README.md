@@ -38,9 +38,8 @@
 
 ```bash
 make env                                           # 当前环境、数据根与契约位置
-python3 -m tools.mcp_auth init --seats technical,llm_compute,research,macro   # 可选：生成本地 MCP 凭证（仓外）
+python3 -m tools.mcp_auth init --seats technical,research,macro   # 可选：生成本地 MCP 凭证（仓外）
 python3 -m ic.desk actors set <actor_id> --expert technical --specialty <专长> --json  # 运行期指派
-python3 -m ic.desk actors set <actor_id> --expert llm_compute --specialty <专长> --json  # 大模型+算力专家
 python3 -m ic.desk actors list --json              # 当前数据根的 actor 指派（随环境隔离）
 python3 -m ic.desk status --json                   # 统一判断投影：核验进度、复核欠账、空列缺口
 python3 -m ic.desk board --json                    # 按领域 × 专家类型 × 专长看目标与质量

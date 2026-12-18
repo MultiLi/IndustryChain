@@ -1,6 +1,6 @@
 ---
 name: industrychain-content-review
-description: IndustryChain Studio 的带 scope 盲态独立复核（MCP 封装）。用于对已有结论给第二意见：同领域专家换盲态上下文、独立读原文，按 evidence / technical / structural 之一重新取证，并通过 Studio MCP 工具 studio_reviewable / studio_review 追加 verdict 到 reviews。复核不是独立席位：技术类（technical / llm_compute）与行研兼任 evidence，仅技术类专家做 technical（须 specialty），仅宏观研究者做 structural；宏观不得做 evidence/technical，也不写判断字段。先读 industrychain-content 确认席位与 scope。
+description: IndustryChain Studio 的带 scope 盲态独立复核（MCP 封装）。用于对已有结论给第二意见：同领域专家换盲态上下文、独立读原文，按 evidence / technical / structural 之一重新取证，并通过 Studio MCP 工具 studio_reviewable / studio_review 追加 verdict 到 reviews。复核不是独立席位：技术／行研兼任 evidence，仅技术专家做 technical，仅宏观研究者做 structural；宏观不得做 evidence/technical，也不写判断字段。先读 industrychain-content 确认席位与 scope。
 description_en: Scoped blind independent review via Studio MCP tools (studio_reviewable / studio_review). Appends a verdict to reviews; never overwrites the original conclusion.
 agent_created: true
 ---
@@ -20,13 +20,13 @@ verdict 上写评语：它由有资格的同领域专家兼任，按封闭清单
 
 | scope | 谁有资格 | `specialty` | 你检查什么 |
 |---|---|---|---|
-| `evidence` | 能读披露原文的**技术类专家（`technical`／`llm_compute`）或行研专家**兼任 | 可选 | 数字与原文、口径分母、引用对象、来源等级与实质 |
-| `technical` | **仅技术类专家**（`technical`／`llm_compute`） | **必填**，如 `model` / `memory` / `foundry` / `equipment` | 工艺/架构/负载约束可能、替代周期分界、能做≠部署/量产、孤源判断 |
+| `evidence` | 能读披露原文的**技术专家或行研专家**兼任 | 可选 | 数字与原文、口径分母、引用对象、来源等级与实质 |
+| `technical` | **仅技术专家**（`technical`） | **必填**，如 `llm_compute`（大模型+算力）/ `memory` / `foundry` / `equipment` | 工艺/架构/负载约束可能、替代周期分界、能做≠量产/部署、孤源判断 |
 | `structural` | **仅宏观研究者**（`macro`） | 可空 | 结构自洽、与已核结论冲突、强度超证据等级 |
 
 - **宏观研究者只做 `structural` 复核与口径建议**：不得做 `evidence`／`technical` 复核，也不直接写任何判断字段。
   `core`／bucket、单点归组、传导口径由代码按规则派生；发现问题用 `structural` 复核留意见，口径调整交一体化架构角色改规则。
-- 一手核对是可兼任动作，不是独立席位：技术类／行研可做 `evidence`，原字段主负责落库，复核本身只追加 `reviews`。
+- 一手核对是可兼任动作，不是独立席位：技术／行研可做 `evidence`，原字段主负责落库，复核本身只追加 `reviews`。
 - 没有资格就是没有资格：超出自己 scope 封闭清单的问题不判，交回对应专业席位；不靠换 `seat` 或换 `scope` 绕过。
 - 工具参数里的 `seat` 必须显式给出；MCP 凭证须被授予该席位，服务端再按全局专家注册表
   `experts/` ∩ 领域职责 `domains/<domain>/responsibilities.json` 校验复核资格。凭证授权与席位资格是两道独立校验。
@@ -110,9 +110,9 @@ verdict 上写评语：它由有资格的同领域专家兼任，按封闭清单
 
 无资格判：这条关系是否成立、份额是否合理、结构该不该拆。
 
-### `scope=technical`：只能质疑以下四类（对涉及大模型算法/负载与芯片、数据中心能力的记录，架构/负载约束同样适用）
+### `scope=technical`：只能质疑以下四类
 
-1. **工艺/架构上不可能**：良率／线宽／层数／材料体系等物理或技术约束不允许；或算法、模型负载与芯片/数据中心能力的约束不允许（如负载假设与内存/互联/供电边界矛盾）。
+1. **工艺上不可能**：良率／线宽／层数／材料体系等物理或技术约束不允许。
 2. **替代周期判错**：`subst_level` 1–5 的分界与替代所需时间／实质损失不符。
 3. **把能做当在量产**：工程可行性、样品或认证不等于规模产能。
 4. **孤源／唯一来源判断错误**：所谓 `sole` 或无可替代并不成立，存在可行替代来源。
