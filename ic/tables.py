@@ -313,6 +313,25 @@ TABLES: dict[str, Table] = {
             Col("excerpt", required=True),
         ),
     ),
+    # 运行期 actor 动作审计：每次成功写回都追加 actor_id 与所用专家 profile 版本。
+    # MCP 的 actor_id 来自已认证 principal；CLI/网页是显式自报标识（防误用与追溯，
+    # 不是身份认证）。与 actor 指派文件 work/actors.json 一起回答「谁以哪类专家身份
+    # 在哪个领域/专长写了什么」；历史结论因此可解释，不覆盖任何判断字段。
+    "actor_actions": Table(
+        "actor_actions", None,
+        (
+            Col("recorded_at", required=True),
+            Col("action", required=True),
+            Col("actor_id", required=True),
+            Col("expert_type", required=True),
+            Col("domain", required=True),
+            Col("specialty"),
+            Col("profile_version", "int", required=True),
+            Col("expert_registry_version", "int", required=True),
+            Col("tier"),
+            Col("ref_id"),
+        ),
+    ),
     # ---------- 财务 ----------
     "fin_quarterly": Table(
         "fin_quarterly", None,

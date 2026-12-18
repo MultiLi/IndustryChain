@@ -26,7 +26,7 @@ from contextlib import redirect_stdout
 from dataclasses import dataclass
 from typing import Any
 
-from . import config, content, judgment, seats, store, tables
+from . import actors, config, content, judgment, seats, store, tables
 from . import raw as raw_evidence
 
 CONTRACT_VERSION = "1.0"
@@ -201,7 +201,7 @@ class StudioService:
             "empty_columns": gaps,
         }
 
-    def goals(self, seat: str = "all") -> dict:
+    def goals(self, seat: str = "all", specialty: str = "") -> dict:
         from . import desk
 
         s = str(seat or "all").strip()
@@ -210,15 +210,40 @@ class StudioService:
                 "INVALID_ARGUMENTS",
                 f"seat 可选 all / {' / '.join(seats.content_seats())}，实际 {s!r}",
             )
+        spec = str(specialty or "").strip()
+        if spec and spec not in seats.specialties():
+            raise StudioError(
+                "INVALID_ARGUMENTS",
+                f"specialty 可选：{', '.join(seats.specialties())}，实际 {spec!r}",
+            )
         items = []
-        for g in desk.goals():
+        for g in desk.goals(spec):
             if s != "all" and g["seat"] not in (s, "all"):
                 continue
             items.append({
                 **g,
                 "commands": list(_MCP_GOAL_COMMANDS.get(g["goal_id"], ())),
             })
-        return {"seat": s, "interface": "mcp", "goals": items}
+        return {
+            "seat": s,
+            "specialty": spec,
+            "interface": "mcp",
+            "actor_id": self.actor.principal,
+            "assignments": actors.for_actor(self.actor.principal),
+            "goals": items,
+        }
+
+    def board(self, seat: str = "", specialty: str = "") -> dict:
+        """按 (domain, expert_type, specialty) 的目标缺口与质量看板。"""
+        from . import desk
+
+        s = str(seat or "").strip()
+        if s and s not in seats.content_seats():
+            raise StudioError("INVALID_ARGUMENTS", f"未知 seat {s!r}")
+        spec = str(specialty or "").strip()
+        if spec and spec not in seats.specialties():
+            raise StudioError("INVALID_ARGUMENTS", f"未知 specialty {spec!r}")
+        return desk.board_payload(seat_filter=s, specialty_filter=spec)
 
     def next_items(self, limit: int = 5, seat: str = "") -> dict:
         s = str(seat or "").strip()
@@ -379,6 +404,7 @@ class StudioService:
             "seats", "seat_matrix", "enums", "writable_fields",
             "appendable_tables", "structural_add_tables", "amendable_tables",
             "not_writable", "hard_rules", "forbidden", "escalate_when",
+            "actor_control_plane", "playbooks",
         )
         out = {"contract_version": CONTRACT_VERSION, "domain": config.DOMAIN}
         out.update({k: m[k] for k in keys})
@@ -446,16 +472,18 @@ class StudioService:
 
     # ------------------------------------------------------------------ 写操作
 
-    def capture(self, target: str, seat: Any, publish: bool = True) -> dict:
+    def capture(self, target: str, seat: Any, publish: bool = True, specialty: str = "") -> dict:
         t = str(target or "").strip()
         if not t:
             raise StudioError("INVALID_ARGUMENTS", "target 不能为空")
         seat_name = self.actor.require_write_seat(seat)
         with _WRITE_LOCK:
             if t.lower().startswith(("http://", "https://")):
-                rec = _translate(lambda: raw_evidence.capture_url(t, seat_name))
+                rec = _translate(lambda: raw_evidence.capture_url(
+                    t, seat_name, actor=self.actor.principal, specialty=specialty))
             else:
-                rec = _translate(lambda: raw_evidence.capture_file(t, seat_name))
+                rec = _translate(lambda: raw_evidence.capture_file(
+                    t, seat_name, actor=self.actor.principal, specialty=specialty))
             data = raw_evidence.describe(rec)
             data.pop("path", None)
             data["raw_id"] = data.get("id", "")
@@ -468,7 +496,7 @@ class StudioService:
 
     def verify(self, ref_id: str, seat: Any, decision: str, tier: str = "company",
                raw: str = "", excerpt: str = "", reviewer: str = "", revise: bool = False,
-               publish: bool = True) -> dict:
+               publish: bool = True, specialty: str = "") -> dict:
         rid = str(ref_id or "").strip()
         if not rid:
             raise StudioError("INVALID_ARGUMENTS", "ref_id 不能为空")
@@ -478,10 +506,12 @@ class StudioService:
             lambda s: content.verify(
                 str(tier or "company"), rid, str(decision or ""), str(excerpt or ""),
                 reviewer_name, seat=s, revise=bool(revise), raw_id=str(raw or "").strip(),
+                actor=self.actor.principal, specialty=specialty,
             ),
         )
 
-    def verify_batch(self, items: list[dict], seat: Any = "", publish: bool = True) -> dict:
+    def verify_batch(self, items: list[dict], seat: Any = "", publish: bool = True,
+                     specialty: str = "") -> dict:
         default_seat = str(seat or "").strip()
         if default_seat:
             self.actor.require_write_seat(default_seat)
@@ -502,6 +532,8 @@ class StudioService:
                         seat=item_seat,
                         revise=bool(it.get("revise") or False),
                         raw_id=str(it.get("raw") or it.get("raw_id") or "").strip(),
+                        actor=self.actor.principal,
+                        specialty=str(it.get("specialty") or specialty or "").strip(),
                     ))
                     results.append({"index": i, "ref_id": ref, "ok": True, "message": msg})
                     succeeded += 1
@@ -543,25 +575,28 @@ class StudioService:
             lambda s: content.review(
                 str(tier or "company"), rid, str(verdict or ""), reviewer_name,
                 str(reason or ""), str(note or ""), str(scope or ""),
-                specialty=str(specialty or ""), seat=s,
+                specialty=str(specialty or ""), seat=s, actor=self.actor.principal,
             ),
         )
 
     def set_fields(self, table: str, row_id: str, values: dict[str, str], seat: Any,
-                   publish: bool = True) -> dict:
+                   publish: bool = True, specialty: str = "") -> dict:
         return self._write(
             seat, publish,
-            lambda s: content.set_fields(str(table), str(row_id), values, s),
+            lambda s: content.set_fields(str(table), str(row_id), values, s,
+                                         actor=self.actor.principal, specialty=specialty),
         )
 
     def append(self, table: str, values: dict[str, str], seat: Any,
-               publish: bool = True) -> dict:
+               publish: bool = True, specialty: str = "") -> dict:
         return self._write(
             seat, publish,
-            lambda s: content.append_row(str(table), values, s),
+            lambda s: content.append_row(str(table), values, s,
+                                         actor=self.actor.principal, specialty=specialty),
         )
 
-    def append_batch(self, items: list[dict], seat: Any = "", publish: bool = True) -> dict:
+    def append_batch(self, items: list[dict], seat: Any = "", publish: bool = True,
+                     specialty: str = "") -> dict:
         default_seat = str(seat or "").strip()
         if default_seat:
             self.actor.require_write_seat(default_seat)
@@ -582,9 +617,14 @@ class StudioService:
                         k: v for k, v in it.items() if k not in ("table", "seat")}
                     values = {str(k): ("" if v is None else str(v)) for k, v in payload.items()}
                     item_seat = self.actor.require_write_seat(it.get("seat") or default_seat)
+                    item_spec = str(it.get("specialty") or specialty or "").strip()
+                    actor_id = self.actor.principal
                     msg = _translate(
-                        lambda table=table, values=values, item_seat=item_seat:
-                        content.append_row(table, values, item_seat)
+                        lambda table=table, values=values, item_seat=item_seat,
+                        actor_id=actor_id, item_spec=item_spec:
+                        content.append_row(
+                            table, values, item_seat, actor=actor_id, specialty=item_spec,
+                        )
                     )
                     out.append({"index": i, "table": table, "key": values.get("id", ""),
                                 "ok": True, "message": msg})
@@ -614,29 +654,32 @@ class StudioService:
         return data
 
     def add(self, table: str, values: dict[str, str], seat: Any,
-            publish: bool = True) -> dict:
+            publish: bool = True, specialty: str = "") -> dict:
         return self._write(
             seat, publish,
-            lambda s: content.add_row(str(table), values, s),
+            lambda s: content.add_row(str(table), values, s,
+                                      actor=self.actor.principal, specialty=specialty),
         )
 
     def amend(self, table: str, row_id: str, values: dict[str, str], reason: str,
-              seat: Any, by: str = "", publish: bool = True) -> dict:
+              seat: Any, by: str = "", publish: bool = True, specialty: str = "") -> dict:
         changed_by = str(by or "").strip() or self.actor.principal
         return self._write(
             seat, publish,
             lambda s: content.amend_row(
                 str(table), str(row_id), values, str(reason or ""), changed_by, s,
+                actor=self.actor.principal, specialty=specialty,
             ),
         )
 
     def decide(self, cand_id: str, decision: str, seat: Any, capability_id: str = "",
                merge_into: str = "", spec: str = "", note: str = "",
-               publish: bool = True) -> dict:
+               publish: bool = True, specialty: str = "") -> dict:
         return self._write(
             seat, publish,
             lambda s: content.decide_candidate(
                 str(cand_id), str(decision), str(capability_id or ""), str(merge_into or ""),
                 str(spec or ""), str(note or ""), s,
+                actor=self.actor.principal, specialty=specialty,
             ),
         )

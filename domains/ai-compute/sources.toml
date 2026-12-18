@@ -1,0 +1,97 @@
+# AI 算力领域检索来源（领域战术层；不是判断结论，也不自动抓取）。
+# 来源按专家类型/技术专长提示优先核对对象；URL 仅指向公开入口，
+# 具体数字、期间、口径一律回到 raw 原件与逐字摘录。
+version = 1
+
+[[sources]]
+id = "sec-edgar"
+title = "美国 SEC EDGAR 披露检索"
+url = "https://www.sec.gov/edgar/search/"
+purpose = "核对美国上市公司的年报、季报、8-K 与风险因素原文及披露日期"
+kind = "filing"
+expert_types = ["technical", "research"]
+notes = "先确认提交主体 CIK、财年期间与附件，避免把母公司/子公司或不同年度混引。"
+
+[[sources]]
+id = "tsmc-ir"
+title = "台积电投资人关系与法说会"
+url = "https://investor.tsmc.com/english/"
+purpose = "核对先进制程/成熟制程产能、资本开支、先进封装与客户结构的一手披露"
+kind = "company_ir"
+expert_types = ["technical", "research"]
+specialties = ["foundry", "osat", "interconnect", "equipment", "material", "substrate"]
+notes = "月营收、季度法说会与年报口径分别记录；产能与营收不可直接换算。"
+
+[[sources]]
+id = "nvidia-ir"
+title = "NVIDIA 投资人关系"
+url = "https://investor.nvidia.com/"
+purpose = "核对加速计算系统、数据中心需求、供应约束与代工/存储供应链的一手披露"
+kind = "company_ir"
+expert_types = ["technical", "research"]
+specialties = ["system", "interconnect", "thermal_power", "cloud", "memory"]
+notes = "区分数据中心营收、出货系统口径与供应承诺；不要把需求指引当已实现产能。"
+
+[[sources]]
+id = "skhynix-ir"
+title = "SK hynix 投资人关系"
+url = "https://www.skhynix.com/ir/"
+purpose = "核对 HBM/DRAM 资本开支、产能、良率与客户认证的一手披露"
+kind = "company_ir"
+expert_types = ["technical", "research"]
+specialties = ["memory", "interconnect", "system"]
+
+[[sources]]
+id = "samsung-ir"
+title = "Samsung Electronics 投资人关系"
+url = "https://www.samsung.com/global/ir/"
+purpose = "核对存储器、代工与先进封装的产能、资本开支及季度经营口径"
+kind = "company_ir"
+expert_types = ["technical", "research"]
+specialties = ["memory", "foundry", "osat", "system"]
+
+[[sources]]
+id = "micron-ir"
+title = "Micron 投资人关系"
+url = "https://investors.micron.com/"
+purpose = "核对 HBM/DRAM 产品代际、产能建设、良率与资本开支的一手披露"
+kind = "company_ir"
+expert_types = ["technical", "research"]
+specialties = ["memory", "interconnect", "system"]
+
+[[sources]]
+id = "asml-ir"
+title = "ASML 投资人关系"
+url = "https://www.asml.com/en/investors"
+purpose = "核对光刻设备出货、在手订单、交期与技术路线的一手披露"
+kind = "company_ir"
+expert_types = ["technical", "research"]
+specialties = ["equipment", "foundry", "memory", "material"]
+
+[[sources]]
+id = "amd-ir"
+title = "AMD 投资人关系"
+url = "https://ir.amd.com/"
+purpose = "核对加速器产品代际、数据中心营收与供应/封装依赖的披露"
+kind = "company_ir"
+expert_types = ["technical", "research"]
+specialties = ["design", "cloud", "system", "interconnect"]
+
+[[sources]]
+id = "intel-ir"
+title = "Intel 投资人关系"
+url = "https://www.intc.com/"
+purpose = "核对代工与先进封装路线、资本开支及制程节点披露"
+kind = "company_ir"
+expert_types = ["technical", "research"]
+specialties = ["foundry", "design", "equipment", "osat", "substrate"]
+
+[[sources]]
+id = "semi-market-data"
+title = "SEMI 半导体设备与材料市场数据"
+url = "https://www.semi.org/en/products-services/market-data"
+purpose = "核对设备出货、晶圆厂建设与材料市场的行业统计口径及期间"
+kind = "industry_association"
+expert_types = ["technical", "research"]
+specialties = ["equipment", "material", "substrate", "foundry", "osat"]
+notes = "协会统计是二手汇总，需核对统计范围、币种与修订；不替代公司披露。"

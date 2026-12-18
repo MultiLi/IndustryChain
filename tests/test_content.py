@@ -99,7 +99,7 @@ class CandidateValidation(unittest.TestCase):
         """reject 是「它不是能力」，不需要落点。"""
         try:
             content.decide_candidate("K001", "reject", note="购电合同不构成物理能力",
-                                     seat="technical")
+                                     seat="technical", actor="ci-technical")
         except content.ContentError as e:
             # 只会因为候选不存在而失败，不该是落点校验
             self.assertNotIn("capability_id", str(e))
@@ -256,7 +256,7 @@ class VerifyBatch(unittest.TestCase):
         """hold 只写队列，条目不在队列就没有落点——不能报成功。"""
         results = content.verify_batch([
             {"ref_id": "DEFINITELY_NOT_THERE", "tier": "company",
-             "decision": "hold", "reviewer": "t"},
+             "decision": "hold", "reviewer": "t", "actor": "research-1"},
         ], default_seat="research")
         self.assertFalse(results[0]["ok"])
         self.assertIn("队列中不存在", results[0]["error"])
@@ -368,7 +368,8 @@ class Review(unittest.TestCase):
         from ic import tables
         before = next(r for r in tables.read_table("edges") if r["id"] == "E001")
         content.review("company", "E001", "challenge", "tester", "摘录与结论不匹配",
-                       scope="evidence", seat="research", note="独立复核")
+                       scope="evidence", seat="research", note="独立复核",
+                       actor="reviewer")
         after = next(r for r in tables.read_table("edges") if r["id"] == "E001")
         self.assertEqual(after, before, "复核不得改动被复核的记录")
         reviews = tables.read_table("reviews")
@@ -381,9 +382,9 @@ class Review(unittest.TestCase):
     def test_technical_and_structural_return_distinct_scope_rows(self):
         from ic import tables
         content.review("company", "E001", "uphold", "tech", "工艺可行", scope="technical",
-                       seat="technical", specialty="memory")
+                       seat="technical", specialty="memory", actor="reviewer")
         content.review("company", "E001", "uphold", "macro", "结构自洽", scope="structural",
-                       seat="macro")
+                       seat="macro", actor="reviewer")
         rows = tables.read_table("reviews")
         self.assertEqual({(r["scope"], r["reviewer_domain"]) for r in rows},
                          {("technical", "memory"), ("structural", "")})

@@ -35,7 +35,19 @@ import os
 import sys
 from pathlib import Path
 
-from . import config, content, judgment, registry, seats, store, tables
+from . import (
+    actors,
+    config,
+    content,
+    domain,
+    experts,
+    judgment,
+    registry,
+    seats,
+    store,
+    tables,
+    workboard,
+)
 from . import raw as raw_evidence
 
 # 内容工作台只允许写这几个区。写其它路径一律拒绝——那些是架构动作。
@@ -138,7 +150,14 @@ def _fillable_gap() -> int:
     return n
 
 
-def _dangling_refs() -> list[dict]:
+def _slice_index() -> workboard.SpecialtyIndex:
+    names = ("nodes", "edges", "capabilities", "capability_edges",
+             "capability_holders", "state_vars")
+    return workboard.SpecialtyIndex({n: tables.read_table(n) for n in names})
+
+
+def _dangling_refs(specialty: str = "",
+                   idx: workboard.SpecialtyIndex | None = None) -> list[dict]:
     """推导层引用悬空的条目（引用指向不存在的 id）。
 
     这是「纠正已写入的行」这个目标的实时缺口：引用写错时机器现在能查出来，
@@ -152,32 +171,44 @@ def _dangling_refs() -> list[dict]:
     out = []
     for name, col in (("predictions", "basis_refs"), ("assumptions", "depends_on_refs")):
         for r in tables.read_table(name):
+            if specialty and idx is not None and idx.row_specialty(name, r) != specialty:
+                continue
             for ref in tables._split_multi(r.get(col) or ""):
                 if ref not in valid:
                     out.append({"table": name, "id": r["id"], "column": col, "ref": ref})
     return out
 
 
-def _missing_basis() -> int:
+def _missing_basis(specialty: str = "",
+                   idx: workboard.SpecialtyIndex | None = None) -> int:
     """未登记口径（basis）的状态变量条数——「读回状态变量」目标的实时缺口。"""
-    return sum(1 for r in tables.read_table("state_vars")
-               if not (r.get("basis") or "").strip())
+    return sum(
+        1 for r in tables.read_table("state_vars")
+        if not (r.get("basis") or "").strip()
+        and (not specialty or idx is None or idx.row_specialty("state_vars", r) == specialty)
+    )
 
 
-def _unlanded_accepts() -> list[dict]:
+def _unlanded_accepts(specialty: str = "",
+                      idx: workboard.SpecialtyIndex | None = None) -> list[dict]:
     """已判决 accept、但 capability_id 还没进能力表的候选。
 
     机器只提议、人确认落库。判决了却不落库等于判断停在中间态：
     候选表说「这是能力」，能力图里没有。
     """
     caps = {r["id"] for r in tables.read_table("capabilities")}
-    return [r for r in content.candidate_rows()
-            if (r.get("decision") or "").strip() == "accept"
-            and (r.get("capability_id") or "").strip()
-            and r["capability_id"] not in caps]
+    return [
+        r for r in content.candidate_rows()
+        if (r.get("decision") or "").strip() == "accept"
+        and (r.get("capability_id") or "").strip()
+        and r["capability_id"] not in caps
+        and (not specialty or idx is None
+             or idx.row_specialty("capability_candidates", r) == specialty)
+    ]
 
 
-def _owned_editable_gaps(seat: str) -> dict[str, int]:
+def _owned_editable_gaps(seat: str, specialty: str = "",
+                         idx: workboard.SpecialtyIndex | None = None) -> dict[str, int]:
     """该席位可填但当前为空的字段格数（按表汇总）。"""
     out: dict[str, int] = {}
     for tname, fields in content.EDITABLE_FIELDS.items():
@@ -186,6 +217,8 @@ def _owned_editable_gaps(seat: str) -> dict[str, int]:
             continue
         n = 0
         for r in rows:
+            if specialty and idx is not None and idx.row_specialty(tname, r) != specialty:
+                continue
             for f in fields:
                 if (r.get(f) or "").strip():
                     continue
@@ -199,30 +232,55 @@ def _owned_editable_gaps(seat: str) -> dict[str, int]:
     return out
 
 
-def _owned_state_count(seat: str) -> int:
+def _owned_state_count(seat: str, specialty: str = "",
+                       idx: workboard.SpecialtyIndex | None = None) -> int:
     n = 0
     for tname in ("state_vars", "predictions", "assumptions"):
         for r in tables.read_table(tname):
-            if seat in seats.row_owners(tname, r):
+            if seat in seats.row_owners(tname, r) and (
+                not specialty or idx is None
+                or idx.row_specialty(tname, r) == specialty
+            ):
                 n += 1
     return n
 
 
-def goals() -> list[dict]:
+def goals(specialty: str = "") -> list[dict]:
     """按内容席位给出目标、实时缺口、命令、完成判据与禁令。
 
     权限与归属来自 experts/ 全局专家注册表 + 领域包 responsibilities.json 编译的生效矩阵；
     复核待办来自统一判断投影。
     """
-    pending = _pending_rows()
+    spec = str(specialty or "").strip()
+    if spec and spec not in seats.specialties():
+        raise seats.SeatError(
+            f"未知 specialty {spec!r}；可选：{', '.join(seats.specialties())}"
+        )
+    idx = _slice_index()
+    pending = [
+        r for r in content.queue_rows()
+        if not (r.get("decision") or "").strip()
+        and (not spec or idx.row_specialty("verify_queue", r) == spec)
+    ]
     proj = judgment.projection()
-    cands = content.candidate_rows()
+    cands = [
+        r for r in content.candidate_rows()
+        if not spec or idx.row_specialty("capability_candidates", r) == spec
+    ]
     undecided = [r for r in cands if not (r.get("decision") or "").strip()]
-    dangling = _dangling_refs()
-    unlanded = _unlanded_accepts()
-    missing_basis = _missing_basis()
-    tech_fill = _owned_editable_gaps("technical")
-    research_fill = _owned_editable_gaps("research")
+    dangling = _dangling_refs(spec, idx)
+    unlanded = _unlanded_accepts(spec, idx)
+    missing_basis = _missing_basis(spec, idx)
+    tech_fill = _owned_editable_gaps("technical", spec, idx)
+    research_fill = _owned_editable_gaps("research", spec, idx)
+
+    def in_slice(tasks: list[dict]) -> list[dict]:
+        if not spec:
+            return tasks
+        return [
+            t for t in tasks
+            if idx.target_specialty(t.get("tier", ""), t.get("ref_id", "")) == spec
+        ]
 
     def gap_by_tier(tiers: tuple[str, ...]) -> int:
         return sum(1 for r in pending if r.get("tier") in tiers)
@@ -355,7 +413,7 @@ def goals() -> list[dict]:
             "goal_id": "record-technical-observations",
             "goal": "登记技术侧状态观测、预测与承重假设",
             "seat": "technical",
-            "gap": _owned_state_count("technical"),
+            "gap": _owned_state_count("technical", spec, idx),
             "gap_unit": "条已有相关记录（0 表示未使用）",
             "commands": [
                 "python3 -m ic.desk append state_vars --col id SV<nnn> --col date <YYYY-MM-DD> "
@@ -377,7 +435,7 @@ def goals() -> list[dict]:
             "goal_id": "record-research-observations",
             "goal": "登记行研侧状态观测、预测与假设，以及公司状态变化",
             "seat": "research",
-            "gap": _owned_state_count("research"),
+            "gap": _owned_state_count("research", spec, idx),
             "gap_unit": "条已有相关记录（0 表示未使用）",
             "commands": [
                 "python3 -m ic.desk append state_vars --col id SV<nnn> --col date <YYYY-MM-DD> "
@@ -400,7 +458,7 @@ def goals() -> list[dict]:
             "goal_id": "review-technical",
             "goal": "复核技术判断：scope=technical，独立再取证工艺可行性与替代周期",
             "seat": "technical",
-            "gap": len(judgment.for_reviewable(proj, "technical", weight_only=True)),
+            "gap": len(in_slice(judgment.for_reviewable(proj, "technical", weight_only=True))),
             "gap_unit": "条待复核/可补 scope",
             "commands": [
                 "python3 -m ic.desk reviewable 5 --json --seat technical",
@@ -417,7 +475,7 @@ def goals() -> list[dict]:
             "goal_id": "review-evidence",
             "goal": "一手核对：scope=evidence，核对摘录数字与原文是否一致（任何内容席位可兼任）",
             "seat": "research",
-            "gap": len(judgment.for_reviewable(proj, "research", weight_only=True)),
+            "gap": len(in_slice(judgment.for_reviewable(proj, "research", weight_only=True))),
             "gap_unit": "条待复核/可补 scope",
             "commands": [
                 "python3 -m ic.desk reviewable 5 --json --seat research",
@@ -434,7 +492,7 @@ def goals() -> list[dict]:
             "goal_id": "review-structural",
             "goal": "结构复核：scope=structural，检查自洽性、冲突、证据强度与承重覆盖",
             "seat": "macro",
-            "gap": len(judgment.for_reviewable(proj, "macro", weight_only=True)),
+            "gap": len(in_slice(judgment.for_reviewable(proj, "macro", weight_only=True))),
             "gap_unit": "条承重目标待 structural 复核",
             "commands": [
                 "python3 -m ic.desk reviewable 5 --json --seat macro",
@@ -490,16 +548,82 @@ def goals() -> list[dict]:
             "not_this": "先确认席位与目标再动手；知识层只用能力依赖/能力持有/公司关系/状态观测。",
         },
     ]
+    for g in items:
+        g["domain"] = config.DOMAIN
+        g["expert_type"] = g["seat"]
+        g["specialty"] = spec if g["seat"] != "all" else ""
     return items
+
+
+def board_payload(seat_filter: str = "", specialty_filter: str = "") -> dict:
+    """协作看板载荷：切片质量 + 每个切片的 goals（缺口现算）。"""
+    def provider(expert_type: str, spec: str) -> list[dict]:
+        if seat_filter and expert_type != seat_filter:
+            return []
+        return [g for g in goals(spec) if g["seat"] == expert_type]
+
+    payload = workboard.dashboard(provider)
+    if seat_filter:
+        payload["slices"] = [
+            s for s in payload["slices"] if s["expert_type"] == seat_filter
+        ]
+    if specialty_filter:
+        payload["slices"] = [
+            s for s in payload["slices"] if s["specialty"] == specialty_filter
+        ]
+    return payload
+
+
+def _board_lines(payload: dict) -> list[str]:
+    lines = [
+        f"协作看板 · 领域 {payload['domain']['name']}（{payload['domain']['id']}）",
+        f"actor 指派：{payload['actors']['active_assignments']} active / "
+        f"{payload['actors']['total_assignments']} total",
+        "",
+        "按 domain × expert_type × specialty 切片（缺口与质量现算）:",
+    ]
+    for s in payload["slices"]:
+        q = s["quality"]
+        who = ",".join(s["actors"]) or "（无 active actor）"
+        lines.append(
+            f"  {s['expert_type']:<10} {s['specialty'] or '全域':<14} "
+            f"actors={who}  待核={q['pending']} 已结论={q['concluded']} "
+            f"复核欠账={q['review_debt']} 复核={q['reviews_submitted']} "
+            f"核验={q['verifications']} 目标={s['goal_count']}"
+        )
+    lines.append("")
+    lines.append("机器可读：python3 -m ic.desk board --json")
+    return lines
 
 
 def cmd_goals(a) -> int:
     seat = _seat_from(a) or "all"
+    spec = _specialty_from(a)
     if seat != "all" and seat not in seats.content_seats():
         return _fail("goals", f"未知席位 {seat!r}；可选 all / {' / '.join(seats.content_seats())}")
-    items = goals()
+    if spec and spec not in seats.specialties():
+        return _fail("goals", f"未知 specialty {spec!r}；可选：{', '.join(seats.specialties())}")
+    if getattr(a, "group_by", "flat") == "slice":
+        data = board_payload(
+            seat_filter="" if seat == "all" else seat,
+            specialty_filter=spec,
+        )
+        data["group_by"] = "slice"
+        data["seat"] = seat
+        data["shared_goals"] = [g for g in goals() if g["seat"] == "all"]
+        if JSON_MODE:
+            return _emit("goals", data, [])
+        lines = _board_lines(data)
+        for s in data["slices"]:
+            lines += ["", f"▸ [{s['expert_type']} · {s['specialty'] or '全域'}]"]
+            for g in s["goals"]:
+                gap = f"缺口 {g['gap']} {g['gap_unit']}" if g["gap"] is not None else "—"
+                lines.append(f"  - {g['goal_id']}  {gap}  {g['goal']}")
+        return _emit("goals", data, lines)
+    items = goals(spec)
     if seat != "all":
         items = [g for g in items if g["seat"] in (seat, "all")]
+    data = {"seat": seat, "specialty": spec, "goals": items}
     if not JSON_MODE:
         lines = [f"环境：{config.describe()}", "",
                  "席位 → 目标（缺口为实时现算；写命令必须显式 --seat 或 IC_SEAT）", ""]
@@ -508,9 +632,21 @@ def cmd_goals(a) -> int:
             lines += [f"▸ {g['goal_id']}  [{g['seat']}]  {gap}", f"  目标：{g['goal']}"]
             lines += [f"    {c}" for c in g["commands"]]
             lines += [f"  完成判据：{g['done_when']}", f"  不要：{g['not_this']}", ""]
+        lines.append("按专长切片：python3 -m ic.desk goals --json --group-by slice")
         lines.append("机器可读：python3 -m ic.desk goals --json --seat <technical|research|macro>")
-        return _emit("goals", {"seat": seat, "goals": items}, lines)
-    return _emit("goals", {"seat": seat, "goals": items}, [])
+        return _emit("goals", data, lines)
+    return _emit("goals", data, [])
+
+
+def cmd_board(a) -> int:
+    seat = _seat_from(a)
+    if seat and seat not in seats.content_seats():
+        return _fail("board", f"未知席位 {seat!r}")
+    spec = _specialty_from(a)
+    if spec and spec not in seats.specialties():
+        return _fail("board", f"未知 specialty {spec!r}")
+    payload = board_payload(seat_filter=seat, specialty_filter=spec)
+    return _emit("board", payload, _board_lines(payload))
 
 
 # ------------------------------------------------------------------ agent 清单
@@ -540,8 +676,32 @@ def agent_manifest() -> dict:
     return {
         "role": "content-seat",
         "entry": "python3 -m ic.desk",
-        "start_here": "写命令必须声明席位：--seat technical|research|macro（或 IC_SEAT）。"
-                      "先跑 goals --seat <席位> --json 拿目标、实时缺口与完成判据。",
+        "start_here": "内容侧对外经 Studio 前端或 MCP（studio_*），CLI 保留为本地运维/兼容入口。"
+                      "写命令必须声明席位与运行期 actor：MCP 由凭证 principal + seat 自动绑定；"
+                      "CLI 用 --seat/--actor（或 IC_SEAT/IC_ACTOR）。先跑 goals 或 goals --group-by slice "
+                      "拿当前 actor 的专长切片、目标、实时缺口与完成判据。",
+        "interface_note": "MCP 是认证主入口：凭证 principal 是 actor_id，凭证 seats 是席位上限；"
+                          "actor 控制面（work/actors.json）再限定 expert_type/domain/specialties。"
+                          "有效写权限 = 凭证席位 ∩ actor 指派 ∩ 专家 profile/领域职责矩阵。",
+        "actor_control_plane": {
+            "file": config.ACTORS_FILE.relative_to(config.BASE).as_posix(),
+            "managed_by": "architecture/ops（数据根内运行期数据，不入 git）",
+            "model": ["actor_id", "expert_type", "domain", "specialties[]", "active"],
+            "profile_pinning": "run log 记录 actors 指纹；actor_actions 落库 actor_id + expert_type + "
+                               "domain + specialty + profile_version + expert_registry_version",
+            "review_separation": "复核人 actor_id 与 reviewer 标识都不得等于该目标任一结论作者",
+            "assignments": actors.assignments(include_inactive=True),
+            "fingerprint": actors.fingerprint(),
+            "manage_commands": [
+                "python3 -m ic.desk actors list --json",
+                "python3 -m ic.desk actors set <actor_id> --expert technical --specialty <领域专长> --json",
+                "python3 -m ic.desk actors set <actor_id> --expert research --json",
+                "python3 -m ic.desk actors set <actor_id> --expert macro --json",
+                "python3 -m ic.desk actors set <actor_id> --expert technical --inactive --json",
+                "python3 -m ic.desk actors remove <actor_id> --expert <type> --json",
+                "python3 -m ic.desk actors bootstrap --from-ledger --json  # 首次迁移，从旧台账推导",
+            ],
+        },
         "seats": {k: v["name"] + "：" + v["owns"] for k, v in seats.matrix()["seats"].items()},
         "architecture_note": "产品/架构/前后端研发为同一个一体化角色，拥有代码、领域包（domains/）、枚举、"
                              "口径、能力实现、写守卫与前端；不写内容判断列。角色原则见 docs/COLLAB.md。",
@@ -559,8 +719,9 @@ def agent_manifest() -> dict:
             "note": "agent 一律加 --json，不解析中文表格文本。",
         },
         "workflow": [
+            "0. 确认 actor 已指派：MCP 凭证 principal 在 work/actors.json 中 active，且席位/专长匹配本次任务",
             "1. IC_SEAT=<technical|research|macro> python3 -m ic.desk agent --json  读清单",
-            "2. python3 -m ic.desk goals --seat <席位> --json  取目标、实时缺口与完成判据",
+            "2. python3 -m ic.desk goals --seat <席位> --json；按专长切片加 --specialty 或 --group-by slice",
             "3. python3 -m ic.desk next 5 --json --seat <席位>  取本席位按预算排序的待办",
             "4. python3 -m ic.desk show <ref_id> --json  看原始判断与应查出处",
             "5. 在工作台之外检索原文并核对；读到原文的那一刻先落 raw："
@@ -575,46 +736,63 @@ def agent_manifest() -> dict:
             "9. 写错用 amend（留旧值+理由）；set 只填空列且不覆盖已有值",
         ],
         "commands": [
-            {"cmd": "goals", "args": ["--seat all|technical|research|macro"],
-             "purpose": "席位 → 目标、缺口、命令、完成判据"},
+            {"cmd": "goals",
+             "args": ["--seat all|technical|research|macro", "--specialty?",
+                      "--group-by flat|slice"],
+             "purpose": "席位/切片 → 目标、缺口、命令、完成判据"},
+            {"cmd": "board", "args": ["--seat?", "--specialty?"],
+             "purpose": "协作看板：actor 指派 + 按 (domain, expert_type, specialty) "
+                        "的目标/质量"},
             {"cmd": "agent", "args": [], "purpose": "机器可读清单、权限矩阵、枚举与禁令"},
             {"cmd": "next", "args": ["n?", "--seat?"], "purpose": "按核验预算排序的待办（可按席位过滤）"},
             {"cmd": "show", "args": ["ref_id"], "purpose": "单条记录完整上下文；复核提交前勿用它看原判断"},
-            {"cmd": "capture", "args": ["<URL|本地文件>", "--seat", "--no-publish"],
+            {"cmd": "capture",
+             "args": ["<URL|本地文件>", "--seat", "--actor", "--specialty?", "--no-publish"],
              "purpose": "不可变捕获原文原件到 raw/（技术/行研）；返回 raw_id 供 promote 引用；"
                         "不改判断；默认自动发布到原始凭证页"},
             {"cmd": "verify", "args": ["ref_id", "--tier", "--decision", "--raw", "--excerpt",
-                                       "--reviewer", "--seat", "--revise", "--no-publish"],
+                                       "--reviewer", "--seat", "--actor", "--specialty?",
+                                       "--revise", "--no-publish"],
              "purpose": "提交核验结论（能力依赖归技术；能力持有/公司关系归行研）；"
                         "promote/--revise 必须带 --raw，且摘录能在 raw 原件中找到"},
-            {"cmd": "verify-batch", "args": ["--file <jsonl> 或 stdin", "--seat", "--no-publish"],
+            {"cmd": "verify-batch",
+             "args": ["--file <jsonl> 或 stdin", "--seat", "--actor", "--specialty?",
+                      "--no-publish"],
              "purpose": "批量核验，逐条独立成败，整批只发布一次"},
             {"cmd": "reviewable", "args": ["n?", "--seat"],
              "purpose": "盲态复核任务：按承重缺口与本席位资格筛选，不展示原 verdict/理由"},
             {"cmd": "review", "args": ["ref_id", "--tier", "--scope", "--verdict", "--reason",
-                                       "--reviewer", "--seat", "--specialty", "--note", "--no-publish"],
+                                       "--reviewer", "--seat", "--actor", "--specialty",
+                                       "--note", "--no-publish"],
              "purpose": "追加 scope 复核意见：evidence 技术/行研；technical 技术专家且给专长；"
                         "structural 宏观研究者。append-only，写完自动发布"},
-            {"cmd": "set", "args": ["table", "row_id", "列=值 ...", "--seat", "--no-publish"],
+            {"cmd": "set", "args": ["table", "row_id", "列=值 ...", "--seat", "--actor",
+                                    "--specialty?", "--no-publish"],
              "purpose": "补空列；字段必须归本席位，默认且只能填空列，不覆盖已有值"},
-            {"cmd": "append", "args": ["table", "--<列> <值> ...", "--seat", "--no-publish"],
+            {"cmd": "append", "args": ["table", "--<列> <值> ...", "--seat", "--actor",
+                                       "--specialty?", "--no-publish"],
              "purpose": "追加状态观测/预测/假设/缓冲/状态日志；reviews 只能走 review"},
-            {"cmd": "append-batch", "args": ["--file <jsonl> 或 stdin", "--seat", "--no-publish"],
+            {"cmd": "append-batch",
+             "args": ["--file <jsonl> 或 stdin", "--seat", "--actor", "--specialty?",
+                      "--no-publish"],
              "purpose": "批量追加增量行，逐条独立成败"},
-            {"cmd": "add", "args": ["table", "--<列> <值> ...", "--seat", "--no-publish"],
+            {"cmd": "add", "args": ["table", "--<列> <值> ...", "--seat", "--actor",
+                                    "--specialty?", "--no-publish"],
              "purpose": "新增结构数据行：能力侧归技术，节点/公司关系/影子边/持有关系归行研"},
             {"cmd": "amend", "args": ["table", "row_id", "列=值 ...", "--reason", "--by",
-                                      "--seat", "--no-publish"],
+                                      "--seat", "--actor", "--specialty?", "--no-publish"],
              "purpose": "纠正本席位负责的已写入值，旧值+理由进 amendments"},
             {"cmd": "state", "args": ["target_id?", "--var <变量>"],
              "purpose": "按目标+变量+口径读回状态观测"},
             {"cmd": "decide", "args": ["cand_id", "--decision", "--capability-id", "--merge-into",
-                                       "--note", "--seat", "--no-publish"],
+                                       "--note", "--seat", "--actor", "--specialty?", "--no-publish"],
              "purpose": "候选能力判决（归技术专家）；accept 后仍需 add 落库"},
             {"cmd": "status", "args": [], "purpose": "核验进度、复核覆盖与欠账、候选判决、空列"},
             {"cmd": "publish", "args": [],
              "purpose": "重建派生产物；写回默认自动发布，用于 --no-publish 后统一发布"},
             {"cmd": "guide", "args": ["table.field", "--list"], "purpose": "列口径说明"},
+            {"cmd": "actors", "args": ["list|set|remove|bootstrap"],
+             "purpose": "运行期 actor 指派控制面（数据根内；架构/运维管理）"},
         ],
         "enums": {
             "tier": list(content.TIER_TABLE),
@@ -627,6 +805,14 @@ def agent_manifest() -> dict:
         "seat_matrix": seats.matrix(),
         "specialties": seats.specialties(),
         "expert_registry": seats.expert_profiles(),
+        "playbooks": {
+            et: {
+                "global": f"experts/{et}/playbook.md",
+                "domain": domain.playbooks().get(et, {}).get("path", ""),
+                "sources": domain.sources_for(et),
+            }
+            for et in experts.load()["order"]
+        },
         "writable_fields": {
             t: [
                 {**_field_spec(t, f),
@@ -737,6 +923,18 @@ def _seat_from(a) -> str:
                or os.environ.get("IC_SEAT", "") or "").strip()
 
 
+def _actor_from(a) -> str:
+    """从 --actor（全局或子命令后）或 IC_ACTOR 取运行期 actor。"""
+    return str(getattr(a, "actor_sub", None) or getattr(a, "actor_top", None)
+               or getattr(a, "actor", None) or os.environ.get("IC_ACTOR", "") or "").strip()
+
+
+def _specialty_from(a) -> str:
+    """从 --specialty（兼容旧名 --domain）取本次动作声明的专长。"""
+    return str(getattr(a, "specialty_sub", None) or getattr(a, "specialty_top", None)
+               or getattr(a, "specialty", None) or "").strip()
+
+
 def _pending_rows(seat: str = "") -> list[dict]:
     rows = [r for r in content.queue_rows() if not (r.get("decision") or "").strip()]
     if seat:
@@ -808,7 +1006,7 @@ def cmd_reviewable(a) -> int:
 def cmd_review(a) -> int:
     return _run_write("review", lambda: content.review(
         a.tier, a.ref_id, a.verdict, a.reviewer, a.reason, a.note,
-        a.scope, a.specialty, _seat_from(a)),
+        a.scope, _specialty_from(a), _seat_from(a), actor=_actor_from(a)),
         publish=not a.no_publish)
 
 
@@ -937,11 +1135,13 @@ def cmd_capture(a) -> int:
     """把原文原件落进 raw/，返回 raw id。不改判断；默认自动发布，让工作台凭证库可见。"""
     target = str(a.target or "").strip()
     seat = _seat_from(a)
+    actor = _actor_from(a)
+    specialty = _specialty_from(a)
     try:
         if target.lower().startswith(("http://", "https://")):
-            rec = raw_evidence.capture_url(target, seat)
+            rec = raw_evidence.capture_url(target, seat, actor=actor, specialty=specialty)
         else:
-            rec = raw_evidence.capture_file(target, seat)
+            rec = raw_evidence.capture_file(target, seat, actor=actor, specialty=specialty)
     except (raw_evidence.RawError, seats.SeatError) as e:
         return _fail("capture", str(e))
     data = raw_evidence.describe(rec)
@@ -974,7 +1174,8 @@ def cmd_capture(a) -> int:
 def cmd_verify(a) -> int:
     return _run_write("verify", lambda: content.verify(
         a.tier, a.ref_id, a.decision, a.excerpt, a.reviewer, _seat_from(a),
-        bool(getattr(a, "revise", False)), str(getattr(a, "raw", "") or "").strip()),
+        bool(getattr(a, "revise", False)), str(getattr(a, "raw", "") or "").strip(),
+        actor=_actor_from(a), specialty=_specialty_from(a)),
         publish=not a.no_publish)
 
 
@@ -996,7 +1197,9 @@ def cmd_verify_batch(a) -> int:
         return _fail("verify-batch", "没有任何条目。每行一个 JSON 对象："
                      '{"ref_id","tier","decision","raw","excerpt","reviewer","seat"}'
                      "（promote 必须带 raw：先 capture 得到 raw id）")
-    results = content.verify_batch(items, _seat_from(a))
+    results = content.verify_batch(items, _seat_from(a),
+                                   default_actor=_actor_from(a),
+                                   default_specialty=_specialty_from(a))
     ok = sum(1 for r in results if r["ok"])
     lines = [f"提交 {len(results)} 条，成功 {ok}，失败 {len(results) - ok}。", ""]
     for r in results:
@@ -1046,14 +1249,16 @@ def cmd_set(a) -> int:
             return _fail("set", f"列 '{k}' 重复给出")
         values[k] = v
     return _run_write("set", lambda: content.set_fields(
-        a.table, a.row_id, values, _seat_from(a)), publish=not a.no_publish)
+        a.table, a.row_id, values, _seat_from(a),
+        actor=_actor_from(a), specialty=_specialty_from(a)), publish=not a.no_publish)
 
 
 def cmd_append(a) -> int:
     # argparse 对 nargs=2 的 --col 原样保留列名，不做连字符转换。
     values = dict(a.col or [])
     return _run_write("append", lambda: content.append_row(
-        a.table, values, _seat_from(a)),
+        a.table, values, _seat_from(a), actor=_actor_from(a),
+        specialty=_specialty_from(a)),
                       publish=not a.no_publish)
 
 
@@ -1075,7 +1280,9 @@ def cmd_append_batch(a) -> int:
     if not items:
         return _fail("append-batch", '没有任何条目。每行一个 JSON：'
                      '{"table":"state_vars","id":"SV027","date":"...",...}')
-    results = content.append_batch(items, _seat_from(a))
+    results = content.append_batch(items, _seat_from(a),
+                                   default_actor=_actor_from(a),
+                                   default_specialty=_specialty_from(a))
     ok = sum(1 for r in results if r["ok"])
     lines = [f"提交 {len(results)} 条，成功 {ok}，失败 {len(results) - ok}。", ""]
     for r in results:
@@ -1106,7 +1313,8 @@ def cmd_append_batch(a) -> int:
 def cmd_add(a) -> int:
     values = dict(a.col or [])
     return _run_write("add", lambda: content.add_row(
-        a.table, values, _seat_from(a)),
+        a.table, values, _seat_from(a), actor=_actor_from(a),
+        specialty=_specialty_from(a)),
                       publish=not a.no_publish)
 
 
@@ -1124,7 +1332,8 @@ def cmd_amend(a) -> int:
             return _fail("amend", f"列 '{k}' 重复给出")
         values[k] = v
     return _run_write("amend", lambda: content.amend_row(
-        a.table, a.row_id, values, a.reason, a.by, _seat_from(a)),
+        a.table, a.row_id, values, a.reason, a.by, _seat_from(a),
+        actor=_actor_from(a), specialty=_specialty_from(a)),
         publish=not a.no_publish)
 
 
@@ -1167,8 +1376,100 @@ def cmd_state(a) -> int:
 def cmd_decide(a) -> int:
     return _run_write("decide", lambda: content.decide_candidate(
         a.cand_id, a.decision, a.capability_id, a.merge_into, a.spec, a.note,
-        _seat_from(a)),
+        _seat_from(a), actor=_actor_from(a), specialty=_specialty_from(a)),
         publish=not a.no_publish)
+
+
+# ------------------------------------------------------------------ actor 控制面
+
+def cmd_actors(a) -> int:
+    """运行期 actor 指派控制面：list / set / remove / bootstrap。"""
+    action = getattr(a, "actors_cmd", "")
+    try:
+        if action == "list":
+            rows = actors.assignments(include_inactive=not a.active)
+            data = {
+                "file": str(config.ACTORS_FILE),
+                "domain": config.DOMAIN,
+                "experts_registry_version": experts.load()["version"],
+                "assignments": rows,
+            }
+            lines = [f"actor 控制面：{config.ACTORS_FILE}（{len(rows)} 条指派）", ""]
+            for r in rows:
+                state = "active" if r["active"] else "inactive"
+                spec = ",".join(r["specialties"]) or "—"
+                lines.append(
+                    f"  {r['actor_id']:<20} {r['expert_type']:<10} "
+                    f"domain={r['domain']}  specialties={spec}  [{state}]"
+                )
+            if not rows:
+                lines.append(
+                    "  （尚未登记；测试沙盒由 seed 提供合成 actor，"
+                    "prod 需显式 actors set/bootstrap）"
+                )
+            return _emit("actors", data, lines)
+
+        if action == "set":
+            specs = list(getattr(a, "actor_specialties", []) or [])
+            if getattr(a, "inactive", False) and not specs:
+                existing = next(
+                    (x for x in actors.assignments(include_inactive=True)
+                     if x["actor_id"] == a.actor_id and x["expert_type"] == a.expert
+                     and x["domain"] == config.DOMAIN),
+                    None,
+                )
+                if existing:
+                    specs = list(existing["specialties"])
+            rec = actors.upsert(
+                a.actor_id, a.expert, specs,
+                active=not getattr(a, "inactive", False),
+            )
+            data = {"assignment": rec, "file": str(config.ACTORS_FILE)}
+            lines = [
+                f"✔ actor {rec['actor_id']} 已设为 {rec['expert_type']}"
+                f"（domain={rec['domain']}，specialties={rec['specialties'] or '—'}，"
+                f"{'active' if rec['active'] else 'inactive'}）",
+            ]
+            if not getattr(a, "no_publish", False):
+                lines, data = _auto_publish("actors", lines, data)
+            return _emit("actors", data, lines)
+
+        if action == "remove":
+            ok = actors.remove(a.actor_id, a.expert)
+            if not ok:
+                return _fail("actors", f"未找到 actor {a.actor_id!r} 的 {a.expert} 指派")
+            data = {"removed": {"actor_id": a.actor_id, "expert_type": a.expert,
+                                "domain": config.DOMAIN}}
+            lines = [f"✔ 已移除 actor {a.actor_id} 的 {a.expert} 指派"]
+            if not getattr(a, "no_publish", False):
+                lines, data = _auto_publish("actors", lines, data)
+            return _emit("actors", data, lines)
+
+        if action == "bootstrap":
+            if not getattr(a, "from_ledger", False):
+                return _fail("actors", "bootstrap 必须显式加 --from-ledger：从现有核验/复核台账推导指派，"
+                                       "不擅自覆盖已有控制面")
+            res = actors.bootstrap_from_ledger()
+            data = res
+            lines = [
+                f"✔ 已从台账登记 {res['assigned']} 条 actor 指派：{config.ACTORS_FILE}",
+            ]
+            for r in res["assignments"]:
+                lines.append(
+                    f"  {r['actor_id']:<20} {r['expert_type']:<10} "
+                    f"specialties={','.join(r['specialties']) or '—'}"
+                )
+            if res["skipped"]:
+                lines += ["", "未自动授权的歧义/缺专长项（请管理员显式 actors set）："]
+                for aid, marks in res["skipped"].items():
+                    lines.append(f"  {aid}: {marks}")
+            if not getattr(a, "no_publish", False):
+                lines, data = _auto_publish("actors", lines, data)
+            return _emit("actors", data, lines)
+
+        return _fail("actors", f"未知 actor 子命令 {action!r}；可选 list/set/remove/bootstrap")
+    except (actors.ActorError, seats.SeatError) as e:
+        return _fail("actors", str(e))
 
 
 # ------------------------------------------------------------------ 发布
@@ -1419,20 +1720,37 @@ def main(argv: list[str] | None = None) -> int:
                     help="输出 JSON 信封 {ok, command, data|error}")
     ap.add_argument("--seat", dest="seat_top", default=None,
                     help="内容席位：technical | research | macro（也可用 IC_SEAT）")
+    ap.add_argument("--actor", dest="actor_top", default=None,
+                    help="运行期 actor_id（也可用 IC_ACTOR；MCP 由凭证 principal 绑定）")
+    ap.add_argument("--specialty", "--domain", dest="specialty_top", default=None,
+                    help="本次动作的领域专长（technical 写/复核；--domain 为兼容别名）")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", dest="json_sub",
                         help="输出 JSON 信封（与全局 --json 等价）")
     common.add_argument("--seat", dest="seat_sub", default=None,
                         help="内容席位：technical | research | macro（也可用 IC_SEAT）")
+    common.add_argument("--actor", dest="actor_sub", default=None,
+                        help="运行期 actor_id（也可用 IC_ACTOR）")
     write_common = argparse.ArgumentParser(add_help=False)
     write_common.add_argument("--no-publish", action="store_true",
                               help="写回后不自动重建派生产物；全部写完后跑 publish")
+    write_common.add_argument("--specialty", "--domain", dest="specialty_sub", default=None,
+                              help="本次动作的专长（technical 写/复核；--domain 为兼容别名）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("agent", parents=[common], help="面向 agent 的自描述清单（JSON）")
     p.add_argument("--text", action="store_true", help="输出人读摘要而非 JSON")
 
     p = sub.add_parser("goals", parents=[common], help="席位 → 目标映射（带实时缺口）")
+    p.add_argument("--group-by", choices=["flat", "slice"], default="flat",
+                   help="flat（默认）或 slice：按 domain × expert_type × specialty 切片")
+    p.add_argument("--specialty", "--domain", dest="specialty_sub", default="",
+                   help="只计算某领域专长的缺口（technical 切片；--domain 兼容别名）")
+
+    p = sub.add_parser("board", parents=[common],
+                       help="协作看板：actor 指派与按 (domain, expert_type, specialty) 切片的目标/质量")
+    p.add_argument("--specialty", "--domain", dest="specialty_sub", default="",
+                   help="只看某专长切片（可选）")
 
     sub.add_parser("brief", parents=[common], help="我是谁、该做什么、我不该做什么")
 
@@ -1477,8 +1795,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--verdict", required=True, choices=list(content.VALID_REVIEW_VERDICTS))
     p.add_argument("--reason", required=True, help="复核理由（必填）")
     p.add_argument("--reviewer", required=True, help="复核人标识")
-    p.add_argument("--specialty", "--domain", dest="specialty", default="",
-                   help="复核专长（technical scope 必填；须属于领域包 specialties；--domain 为兼容别名）")
     p.add_argument("--note", default="")
 
     p = sub.add_parser("set", parents=[common, write_common],
@@ -1527,6 +1843,30 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--spec", default="")
     p.add_argument("--note", default="")
 
+    p = sub.add_parser("actors", parents=[common],
+                       help="运行期 actor 指派控制面（数据根内，不是仓内契约）")
+    asp = p.add_subparsers(dest="actors_cmd", required=True)
+    a_list = asp.add_parser("list", parents=[common], help="列出 actor 指派（默认含停用）")
+    a_list.add_argument("--active", action="store_true", help="只列 active 指派")
+    a_set = asp.add_parser("set", parents=[common], help="新增/更新一条 actor 指派（可停用）")
+    a_set.add_argument("actor_id")
+    a_set.add_argument("--expert", required=True, choices=list(seats.content_seats()),
+                       help="专家类型（technical/research/macro）")
+    a_set.add_argument("--specialty", "--domain", dest="actor_specialties",
+                       action="append", default=[],
+                       help="可重复；technical 至少一个；须属于领域 specialties")
+    a_set.add_argument("--inactive", action="store_true", help="停用该指派")
+    a_set.add_argument("--no-publish", action="store_true", help="变更后不自动发布看板")
+    a_rm = asp.add_parser("remove", parents=[common], help="移除一条 actor 指派")
+    a_rm.add_argument("actor_id")
+    a_rm.add_argument("--expert", required=True, choices=list(seats.content_seats()))
+    a_rm.add_argument("--no-publish", action="store_true")
+    a_boot = asp.add_parser("bootstrap", parents=[common],
+                            help="从既有核验/复核台账推导 actor 指派（仅首次迁移）")
+    a_boot.add_argument("--from-ledger", action="store_true", required=True,
+                        help="显式确认从 evidence_links/reviews/verify_queue 推导")
+    a_boot.add_argument("--no-publish", action="store_true")
+
     sub.add_parser("status", parents=[common], help="核验/复核/候选进度总览")
     sub.add_parser("publish", parents=[common],
                    help="重建派生产物（写回默认自动发布；用于 --no-publish 后统一发布）")
@@ -1536,7 +1876,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--list", action="store_true")
 
     a = ap.parse_args(argv)
-    JSON_MODE = bool(a.json_top or a.json_sub)
+    JSON_MODE = bool(getattr(a, "json_top", False) or getattr(a, "json_sub", False))
     handlers = {
         "agent": cmd_agent, "brief": cmd_brief, "next": cmd_next, "show": cmd_show,
         "capture": cmd_capture, "verify": cmd_verify, "verify-batch": cmd_verify_batch, "set": cmd_set,
@@ -1544,7 +1884,8 @@ def main(argv: list[str] | None = None) -> int:
         "add": cmd_add, "amend": cmd_amend, "state": cmd_state,
         "decide": cmd_decide, "status": cmd_status,
         "guide": cmd_guide, "reviewable": cmd_reviewable, "review": cmd_review,
-        "goals": cmd_goals, "publish": cmd_publish,
+        "goals": cmd_goals, "board": cmd_board, "publish": cmd_publish,
+        "actors": cmd_actors,
     }
     if a.cmd == "guide" and a.list:
         return cmd_guide_list(a)

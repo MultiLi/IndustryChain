@@ -1,4 +1,4 @@
-import { label, layerOrder, substMeaning } from '../types'
+import { enumKeys, label, layerOrder, substMeaning, tierName } from '../types'
 import type { Area, Dataset } from '../types'
 import { buildTechDependencies, sortTechDependencies } from '../tech'
 import type { TechDependency } from '../tech'
@@ -26,6 +26,11 @@ export default function Overview({
   onOpenCapability: (id: string) => void
 }) {
   const fw = data.framework
+  const capabilityName = tierName(fw, 'capability', '能力依赖')
+  const stateName = tierName(fw, 'state', '状态观测')
+  const substThreshold = fw.buckets.single_point_threshold ?? 4
+  const highBarrierSubst = Math.min(5, Math.max(1, Number(substThreshold) || 4))
+  const hardRelations = new Set(fw.buckets.hard_relations ?? [])
   const { counts } = data.meta
   const byLayer = new Map<string, number>()
   for (const n of data.nodes) byLayer.set(n.layer, (byLayer.get(n.layer) ?? 0) + 1)
@@ -42,8 +47,12 @@ export default function Overview({
 
   // 关键瓶颈技术：硬依赖里按不可替代性 → 交付/扩产周期排序，取不重复的技术条目。
   const allDeps = sortTechDependencies(buildTechDependencies(data))
-  const requires = allDeps.filter((d) => d.edge.relation === 'requires')
-  const highBarrier = requires.filter((d) => d.edge.subst_level >= 4)
+  const requires = allDeps.filter((d) =>
+    hardRelations.size > 0
+      ? hardRelations.has(d.edge.relation)
+      : d.edge.relation === 'requires',
+  )
+  const highBarrier = requires.filter((d) => d.edge.subst_level >= highBarrierSubst)
   const featured: TechDependency[] = []
   const seenItems = new Set<string>()
   for (const d of requires) {
@@ -65,9 +74,12 @@ export default function Overview({
   return (
     <>
       <section className="reader-hero card">
-        <div className="learn-kicker">AI 算力产业链 · 依赖网络</div>
-        <h2>从能力依赖，读懂关键技术</h2>
-        <p className="reader-hero-lead">能力依赖是慢变量：做 EUV 光刻必须有反射镜组，做 HBM 必须用 TSV 堆叠的 DRAM 颗粒，做先进封装必须跨过 CoWoS 与 ABF 载板。每条依赖都对应一项具体的关键技术——先把规格、瓶颈、替代路线与周期拎出来，再用能力档案、科技观测和深度文章把整条链读懂。</p>
+        <div className="learn-kicker">{fw.domain?.name ?? '领域知识'} · 依赖网络</div>
+        <h2>从{capabilityName}，读懂领域结构</h2>
+        <p className="reader-hero-lead">
+          {capabilityName}是慢变量：把技术、工艺与供需之间的底层依赖先做硬，再看规格、瓶颈、
+          替代路线与周期。能力档案、{stateName}和原文证据都来自实际写回的判断，帮助把整条链读懂。
+        </p>
         <div className="learn-hero-stats">
           <span>
             <b>{data.capabilities.length}</b>项能力
@@ -76,10 +88,10 @@ export default function Overview({
             <b>{data.capabilityEdges.length}</b>条能力依赖
           </span>
           <span>
-            <b>{highBarrier.length}</b>条高壁垒（4–5 级）
+            <b>{highBarrier.length}</b>条高壁垒（≥{highBarrierSubst} 级）
           </span>
           <span>
-            <b>{data.stateVars.length}</b>条科技观测
+            <b>{data.stateVars.length}</b>条{stateName}
           </span>
           <span>
             <b>{data.docs.length}</b>篇深度文章
@@ -90,7 +102,7 @@ export default function Overview({
             看关键技术 →
           </button>
           <button className="btn ghost" onClick={() => onNavigate('tech', 'observations')}>
-            看科技观测
+            看{stateName}
           </button>
           <button className="btn ghost" onClick={() => onNavigate('tech', 'knowledge')}>
             能力档案
@@ -105,7 +117,7 @@ export default function Overview({
         <div className="kn-section-head">
           <div>
             <h2>关键瓶颈技术 · 先看这些</h2>
-            <p>按不可替代性（5 级 → 4 级）与交付/扩产周期排序，取不重复的 6 项关键技术；点开进入供给它的能力档案，看完整依赖与观测。</p>
+            <p>按不可替代性与交付/扩产周期排序，取不重复的关键条目；点开进入档案，看完整依赖与观测。</p>
           </div>
           <button className="linklike" onClick={() => onNavigate('tech', 'key')}>
             全部 {requires.length} 条硬依赖 →
@@ -170,7 +182,7 @@ export default function Overview({
               <b>{data.capabilityEdges.length}</b>能力依赖
             </span>
             <span>
-              <b>{data.stateVars.length}</b>科技观测
+              <b>{data.stateVars.length}</b>{stateName}
             </span>
             <span>
               <b>{data.capabilities.length}</b>能力档案
@@ -329,13 +341,16 @@ export default function Overview({
         <section className="card">
           <h2>公司关系证据等级与不可替代性</h2>
           <h3>证据等级</h3>
-          {['A', 'B', 'C', 'D', 'E']
+          {enumKeys(fw, 'evidence')
             .filter((k) => byEvidence.has(k))
             .map((k) => (
               <Bar key={k} label={`${k} 级`} value={byEvidence.get(k) ?? 0} max={counts.edges} />
             ))}
           <h3>不可替代性</h3>
-          {[5, 4, 3, 2, 1]
+          {Object.keys(fw.subst_meaning)
+            .map(Number)
+            .filter((k) => Number.isFinite(k))
+            .sort((a, b) => b - a)
             .filter((k) => bySubst.has(k))
             .map((k) => (
               <Bar key={k} label={`L${k}`} value={bySubst.get(k) ?? 0} max={counts.edges} />

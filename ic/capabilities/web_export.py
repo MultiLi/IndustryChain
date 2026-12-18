@@ -60,6 +60,12 @@ def run(ctx) -> dict:
     _dump("state_vars", state_vars)
     _dump("reviews", reviews)
     _dump("judgment", review_view)
+    # 协作看板：按 (domain, expert_type, specialty) 的目标切片与质量指标。
+    # 复用同一份 desk.goals/workboard 计算，不在前端另造口径；actor 文件缺失时
+    # 仍导出空指派与待办缺口（页面可查，不假装有人已上岗）。
+    from .. import desk as content_desk
+
+    _dump("board", content_desk.board_payload())
 
     counts = {
         "nodes": len(nodes),

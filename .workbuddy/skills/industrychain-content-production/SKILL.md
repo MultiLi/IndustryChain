@@ -21,6 +21,13 @@ agent_created: true
 - 先 `tools/list` 找到 `studio_*` 工具；MCP 凭证由宿主配置（Bearer），服务端绑定 `principal`
   和它被授予的写席位。工具参数里的 `seat` 必须显式给出，且不能越出凭证授予的席位集合；
   字段/表/条件归属再由服务端按生效权限矩阵校验。越权会被拒绝，不要换参数或绕过工具。
+- 凭证 `principal` 还必须在当前环境 `work/actors.json` 有 active actor 指派（expert_type、
+  domain、specialties[]）；未登记/停用/专长不符会被拒。actor 指派里只有一个专长时服务端自动采用；
+  有多个专长时每个写工具都要带 `specialty`（如 `"specialty":"equipment"`），不要猜默认第一个。
+  写回成功会在 `actor_actions` 追加 actor 与 profile 版本，供审计与看板使用。
+- **开始前读方法层次**：全局 `experts/<席位>/playbook.md` + 当前领域
+  `domains/<domain>/playbooks/<席位>.md`（若存在）+ `studio://schema/manifest` 中
+  `playbooks[<席位>].sources` 列出的领域来源。领域来源是检索入口提示，不是已验证事实。
 - 工具返回统一信封：成功 `{"ok":true,"tool":"...","data":{...}}`，失败
   `{"ok":false,"tool":"...","error":{"code":"...","message":"..."}}`（且结果 `isError=true`）。
   失败原因在 `error.message`，不要重复提交同一写操作；先读原因。
@@ -58,9 +65,11 @@ agent_created: true
 1. 取待办：`studio_next {"seat":"technical","limit":5}`。
 2. 看上下文：`studio_show {"ref_id":"CE02"}`（得到 tier、应查出处 `source_expect`、当前结论）。
 3. 在工作台之外检索原文、核对一手披露；**读到原文的那一刻先落 raw**，不要只记摘要：
-   `studio_capture {"target":"<URL 或本地文件路径>","seat":"technical"}` → 取 `data.raw_id`。
+   `studio_capture {"target":"<URL 或本地文件路径>","seat":"technical"}`（多专长 actor 加
+   `"specialty":"<专长>"`）→ 取 `data.raw_id`。
 4. 提交核验：
    `studio_verify {"ref_id":"CE02","tier":"capability","decision":"promote","raw":"<raw_id>","excerpt":"<从该原件逐字摘录>","reviewer":"<核验人标识>","seat":"technical"}`。
+   若当前 actor 的 technical 指派有多个专长，追加 `"specialty":"<本次专长>"`。
 5. 检查返回：`data.published=true`（写回已自动重建派生产物）或 `published=false` + `publish_error`。
    发布失败**不是写回失败**：不要重跑 `studio_verify`（会拒绝或重复追加），用 `studio_publish` 重试/报告；
    页面暂时旧数据时不要误判为没写进去。
@@ -79,7 +88,8 @@ agent_created: true
   - `tier` 取 `capability|holder|company`，层核验归属见上表。
   - `reviewer` 可留空，服务端用已认证 `principal`；填了会记为该标识。
 - `studio_verify_batch {"seat":"technical","items":[...]}`：逐条独立成败、单条失败不影响其余、整批最多发布一次。
-  每项字段同 `studio_verify`（`ref_id/tier/decision/raw/excerpt/reviewer/revise/seat`）。核对返回
+  每项字段同 `studio_verify`（`ref_id/tier/decision/raw/excerpt/reviewer/revise/seat`，
+  可带 `specialty`；顶层 `specialty` 作所有项默认）。核对返回
   `data.succeeded`/`data.failed`/`data.all_succeeded`/`data.results`；只补失败项，不重跑整批。
   promote 每项自备 raw；不要因为某条失败而重置已完成项。
 

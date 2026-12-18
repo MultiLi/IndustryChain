@@ -45,7 +45,7 @@ from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
-from . import config, seats, store
+from . import actors, config, seats, store, tables
 
 __all__ = [
     "RawError",
@@ -418,7 +418,7 @@ def require_excerpt(raw_id: str, excerpt: str) -> tuple[str, str]:
 
 
 def _persist(data: bytes, *, source_kind: str, source: str, media_type: str,
-             charset_hint: str, seat: str, final_url: str = "") -> dict:
+             charset_hint: str, seat: str, auth: dict, final_url: str = "") -> dict:
     sha = hashlib.sha256(data).hexdigest()
     rid = f"R-{sha[:16]}"
     media = _normalize_media_type(media_type) or "application/octet-stream"
@@ -456,6 +456,9 @@ def _persist(data: bytes, *, source_kind: str, source: str, media_type: str,
         "final_url": final_url,
         "captured_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "captured_by": seat,
+        "captured_by_actor": auth["actor_id"],
+        "captured_profile_version": auth["profile_version"],
+        "captured_domain": auth["domain"],
     }
     store.write_bytes(d / meta["original_file"], data)
     store.write_json(meta_path, meta)
@@ -464,9 +467,23 @@ def _persist(data: bytes, *, source_kind: str, source: str, media_type: str,
     return out
 
 
-def capture_file(path: str, seat: str) -> dict:
-    """把本地文件原样捕获为 raw。文件须存在且可读；同一内容幂等返回已有 id。"""
+def _authorize_capture(seat: str, actor: str, specialty: str) -> dict:
     seats.ensure_capture(seat)
+    try:
+        return actors.authorize(actor, seat, specialty=specialty)
+    except actors.ActorError as e:
+        raise actors.ActorError(str(e)) from e
+
+
+def _record_capture(auth: dict, raw_id: str) -> None:
+    rows = list(tables.read_table("actor_actions"))
+    rows.append(actors.action_row(auth, "capture", tier="raw", ref_id=raw_id))
+    tables.write_table("actor_actions", rows)
+
+
+def capture_file(path: str, seat: str, actor: str = "", specialty: str = "") -> dict:
+    """把本地文件原样捕获为 raw。文件须存在且可读；同一内容幂等返回已有 id。"""
+    auth = _authorize_capture(seat, actor, specialty)
     p = Path(path).expanduser()
     if not p.is_file():
         raise RawError(f"要捕获的文件不存在或不是普通文件：{path}")
@@ -477,13 +494,16 @@ def capture_file(path: str, seat: str) -> dict:
     if not data:
         raise RawError(f"文件为空，没有可捕获的原文：{path}")
     media = _infer_media_type(p.name)
-    return _persist(data, source_kind="file", source=str(p.resolve()),
-                    media_type=media, charset_hint="", seat=seat)
+    out = _persist(data, source_kind="file", source=str(p.resolve()),
+                   media_type=media, charset_hint="", seat=seat, auth=auth)
+    _record_capture(auth, out["id"])
+    return out
 
 
-def capture_url(url: str, seat: str, timeout: float = 30.0) -> dict:
+def capture_url(url: str, seat: str, timeout: float = 30.0,
+                actor: str = "", specialty: str = "") -> dict:
     """抓取 URL 的原始响应字节并落为 raw（不转写、不摘要）。"""
-    seats.ensure_capture(seat)
+    auth = _authorize_capture(seat, actor, specialty)
     u = (url or "").strip()
     parsed = urllib.parse.urlparse(u)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
@@ -503,7 +523,8 @@ def capture_url(url: str, seat: str, timeout: float = 30.0) -> dict:
         raise RawError(f"抓取到 0 字节，没有可捕获的原文：{url}")
     media = _infer_media_type(urllib.parse.urlparse(final_url).path, ctype)
     out = _persist(data, source_kind="url", source=u, final_url=final_url,
-                   media_type=media, charset_hint=charset_hint, seat=seat)
+                   media_type=media, charset_hint=charset_hint, seat=seat, auth=auth)
+    _record_capture(auth, out["id"])
     return out
 
 

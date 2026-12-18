@@ -395,6 +395,22 @@ def check_domain_pack(violations: list[Violation]) -> None:
     errors, _warns = tables.validate_framework()
     for e in errors:
         violations.append(Violation(config.DOMAIN_PACK_FILE, 0, "domain-pack", e))
+    from ic import domain
+
+    for e in domain.asset_errors():
+        violations.append(Violation(config.DOMAIN_PACK_FILE, 0, "domain-assets", e))
+
+
+def check_actor_registry(violations: list[Violation]) -> None:
+    """运行期 actor 控制面文件（若存在）必须与当前领域/注册表/专家 profile 对齐。
+
+    文件属于数据根（prod 不强制存在；test 沙盒由 seed 提供合成 actor）。
+    """
+    sys.path.insert(0, str(ROOT))
+    from ic import actors, config
+
+    for e in actors.validation_errors():
+        violations.append(Violation(config.ACTORS_FILE, 0, "actor-contract", e))
 
 
 CHECKS = (
@@ -410,6 +426,7 @@ CHECKS = (
     check_publish_chain_safe,
     check_seat_matrix,
     check_domain_pack,
+    check_actor_registry,
 )
 
 

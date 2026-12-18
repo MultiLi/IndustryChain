@@ -295,9 +295,24 @@ def tool_definitions() -> list[dict]:
         _tool(
             "studio_goals", "席位目标与缺口",
             "按内容席位返回目标、实时缺口、完成判据、命令提示与禁令；"
-            "seat=all（默认）返回全部内容席位与共享只读目标。纯读操作。",
-            _schema({"seat": _s("all 或某个内容席位", enum=["all", *seat_enum],
-                                default="all")}),
+            "seat=all（默认）返回全部内容席位与共享只读目标；可给 specialty 查看 "
+            "actor 当前指派及其专长切片。纯读操作。",
+            _schema({
+                "seat": _s("all 或某个内容席位", enum=["all", *seat_enum],
+                           default="all"),
+                "specialty": _s("可选：领域专长切片（technical 专长，须属于领域 specialties）",
+                                default=""),
+            }),
+            read_only=True, idempotent=True,
+        ),
+        _tool(
+            "studio_board", "协作质量看板",
+            "读取按 (domain, expert_type, specialty) 切片的 goals 与质量指标：actor 指派、"
+            "待核/已结论、复核欠账、actor 实际产出、历史证据链；纯读操作。",
+            _schema({
+                "seat": _s("可选：只看某个专家类型切片", enum=seat_enum, default=""),
+                "specialty": _s("可选：只看某个领域专长切片", default=""),
+            }),
             read_only=True, idempotent=True,
         ),
         _tool(
@@ -392,6 +407,7 @@ def tool_definitions() -> list[dict]:
             _schema({
                 "target": _s("http/https URL，或本地文件路径（由服务主机读取）"),
                 "seat": _seat_prop("执行捕获的内容席位（technical / research；macro 不可）"),
+                "specialty": _s("技术侧动作可选的专长（actor 指派多个专长时必填）", default=""),
                 "publish": _b("写后是否自动重建派生产物（默认 true）", default=True),
             }, required=["target", "seat"]),
             read_only=False, idempotent=True, open_world=True,
@@ -412,6 +428,8 @@ def tool_definitions() -> list[dict]:
                 "reviewer": _s("核验人标识；留空用已认证主体 principal 默认", default=""),
                 "revise": _b("已 promote 结论的显式修订（须附新 raw 与新摘录）", default=False),
                 "seat": _seat_prop("执行核验的内容席位（层归属由服务端校验）"),
+                "specialty": _s("专长（actor 指派多个专长时必填；须属于领域 specialties）",
+                                default=""),
                 "publish": _b("写后是否自动重建派生产物（默认 true）", default=True),
             }, required=["ref_id", "decision", "seat"]),
             read_only=False, destructive=True,
@@ -427,6 +445,7 @@ def tool_definitions() -> list[dict]:
                     "minItems": 1, "maxItems": MAX_BATCH_ITEMS, "items": {"type": "object"},
                 },
                 "seat": _s("可选：所有条目的默认核验席位", enum=seat_enum, default=""),
+                "specialty": _s("可选：所有条目的默认专长（单条可覆盖）", default=""),
                 "publish": _b("任一条成功时是否发布一次（默认 true）", default=True),
             }, required=["items"]),
             read_only=False, destructive=True,
@@ -462,6 +481,7 @@ def tool_definitions() -> list[dict]:
                 "row_id": _s("行主键"),
                 "values": _obj("要填写的 列→值（至少一列）"),
                 "seat": _seat_prop("执行写入的内容席位"),
+                "specialty": _s("专长（actor 指派多个专长时必填）", default=""),
                 "publish": _b("写后是否自动发布（默认 true）", default=True),
             }, required=["table", "row_id", "values", "seat"]),
             read_only=False, destructive=True,
@@ -474,6 +494,7 @@ def tool_definitions() -> list[dict]:
                 "table": _s("可追加表", enum=list(content.APPENDABLE_TABLES)),
                 "values": _obj("新行的列→值（含必填列）"),
                 "seat": _seat_prop("登记席位"),
+                "specialty": _s("专长（actor 指派多个专长时必填）", default=""),
                 "publish": _b("写后是否自动发布（默认 true）", default=True),
             }, required=["table", "values", "seat"]),
             read_only=False, destructive=False,
@@ -489,6 +510,7 @@ def tool_definitions() -> list[dict]:
                     "minItems": 1, "maxItems": MAX_BATCH_ITEMS, "items": {"type": "object"},
                 },
                 "seat": _s("可选：所有条目的默认席位", enum=seat_enum, default=""),
+                "specialty": _s("可选：所有条目的默认专长（单条可覆盖）", default=""),
                 "publish": _b("任一条成功时是否发布一次（默认 true）", default=True),
             }, required=["items"]),
             read_only=False, destructive=False,
@@ -501,6 +523,7 @@ def tool_definitions() -> list[dict]:
                 "table": _s("可新增结构表", enum=sorted(content.STRUCTURAL_ADDS)),
                 "values": _obj("新行完整字段（含必填列）"),
                 "seat": _seat_prop("主笔席位（能力侧归技术，节点/公司关系/持有关系归行研）"),
+                "specialty": _s("专长（actor 指派多个专长时必填）", default=""),
                 "publish": _b("写后是否自动发布（默认 true）", default=True),
             }, required=["table", "values", "seat"]),
             read_only=False, destructive=False,
@@ -516,6 +539,7 @@ def tool_definitions() -> list[dict]:
                 "reason": _s("为什么改（必填）"),
                 "by": _s("修改人标识；留空用已认证主体 principal", default=""),
                 "seat": _seat_prop("执行修订的内容席位"),
+                "specialty": _s("专长（actor 指派多个专长时必填）", default=""),
                 "publish": _b("写后是否自动发布（默认 true）", default=True),
             }, required=["table", "row_id", "values", "reason", "seat"]),
             read_only=False, destructive=True,
@@ -532,6 +556,7 @@ def tool_definitions() -> list[dict]:
                 "spec": _s("可选规格补充", default=""),
                 "note": _s("判决理由/拆分说明", default=""),
                 "seat": _seat_prop("执行判决的内容席位（technical）"),
+                "specialty": _s("专长（actor 指派多个专长时必填）", default=""),
                 "publish": _b("写后是否自动发布（默认 true）", default=True),
             }, required=["cand_id", "decision", "seat"]),
             read_only=False, destructive=True,
@@ -649,11 +674,23 @@ def _call_tool(actor: Actor, name: str, args: dict) -> dict:
         _no_extra(args, ())
         return svc.status()
     if name == "studio_goals":
-        _no_extra(args, ("seat",))
+        _no_extra(args, ("seat", "specialty"))
         seat = _s_arg(args, "seat", default="all").strip() or "all"
         if seat != "all" and seat not in seats.content_seats():
             raise ToolArgsError(f"参数 seat={seat!r} 不在可选值")
-        return svc.goals(seat)
+        specialty = _s_arg(args, "specialty", default="").strip()
+        if specialty and specialty not in seats.specialties():
+            raise ToolArgsError(f"参数 specialty={specialty!r} 不在本领域 specialties")
+        return svc.goals(seat, specialty=specialty)
+    if name == "studio_board":
+        _no_extra(args, ("seat", "specialty"))
+        seat = _s_arg(args, "seat", default="").strip()
+        if seat and seat not in seats.content_seats():
+            raise ToolArgsError(f"参数 seat={seat!r} 不在可选值")
+        specialty = _s_arg(args, "specialty", default="").strip()
+        if specialty and specialty not in seats.specialties():
+            raise ToolArgsError(f"参数 specialty={specialty!r} 不在本领域 specialties")
+        return svc.board(seat=seat, specialty=specialty)
     if name == "studio_next":
         _no_extra(args, ("limit", "seat"))
         limit = _i_arg(args, "limit", default=5, minimum=1, maximum=100)
@@ -695,15 +732,16 @@ def _call_tool(actor: Actor, name: str, args: dict) -> dict:
         max_chars = _i_arg(args, "max_chars", default=20_000, minimum=1, maximum=100_000)
         return svc.raw_text(raw_id, offset=offset, max_chars=max_chars)
     if name == "studio_capture":
-        _no_extra(args, ("target", "seat", "publish"))
+        _no_extra(args, ("target", "seat", "specialty", "publish"))
         return svc.capture(
             _s_arg(args, "target", required=True),
             _choice_arg(args, "seat", list(seats.content_seats())),
             publish=_b_arg(args, "publish", default=True),
+            specialty=_s_arg(args, "specialty", default="").strip(),
         )
     if name == "studio_verify":
         _no_extra(args, ("ref_id", "tier", "decision", "raw", "excerpt", "reviewer",
-                         "revise", "seat", "publish"))
+                         "revise", "seat", "specialty", "publish"))
         return svc.verify(
             _s_arg(args, "ref_id", required=True).strip(),
             _choice_arg(args, "seat", list(seats.content_seats())),
@@ -715,15 +753,17 @@ def _call_tool(actor: Actor, name: str, args: dict) -> dict:
             reviewer=_s_arg(args, "reviewer", default="").strip(),
             revise=_b_arg(args, "revise", default=False),
             publish=_b_arg(args, "publish", default=True),
+            specialty=_s_arg(args, "specialty", default="").strip(),
         )
     if name == "studio_verify_batch":
-        _no_extra(args, ("items", "seat", "publish"))
+        _no_extra(args, ("items", "seat", "specialty", "publish"))
         items = _items_arg(args, "items")
         seat = _s_arg(args, "seat", default="").strip()
         if seat:
             seat = _choice_arg(args, "seat", list(seats.content_seats()))
         return svc.verify_batch(
             items, seat=seat, publish=_b_arg(args, "publish", default=True),
+            specialty=_s_arg(args, "specialty", default="").strip(),
         )
     if name == "studio_review":
         _no_extra(args, ("ref_id", "tier", "scope", "verdict", "reason", "reviewer",
@@ -742,41 +782,46 @@ def _call_tool(actor: Actor, name: str, args: dict) -> dict:
             publish=_b_arg(args, "publish", default=True),
         )
     if name == "studio_set":
-        _no_extra(args, ("table", "row_id", "values", "seat", "publish"))
+        _no_extra(args, ("table", "row_id", "values", "seat", "specialty", "publish"))
         return svc.set_fields(
             _choice_arg(args, "table", sorted(content.EDITABLE_FIELDS)),
             _s_arg(args, "row_id", required=True).strip(),
             _values_arg(args, "values"),
             _choice_arg(args, "seat", list(seats.content_seats())),
             publish=_b_arg(args, "publish", default=True),
+            specialty=_s_arg(args, "specialty", default="").strip(),
         )
     if name == "studio_append":
-        _no_extra(args, ("table", "values", "seat", "publish"))
+        _no_extra(args, ("table", "values", "seat", "specialty", "publish"))
         return svc.append(
             _choice_arg(args, "table", list(content.APPENDABLE_TABLES)),
             _values_arg(args, "values"),
             _choice_arg(args, "seat", list(seats.content_seats())),
             publish=_b_arg(args, "publish", default=True),
+            specialty=_s_arg(args, "specialty", default="").strip(),
         )
     if name == "studio_append_batch":
-        _no_extra(args, ("items", "seat", "publish"))
+        _no_extra(args, ("items", "seat", "specialty", "publish"))
         items = _items_arg(args, "items")
         seat = _s_arg(args, "seat", default="").strip()
         if seat:
             seat = _choice_arg(args, "seat", list(seats.content_seats()))
         return svc.append_batch(
             items, seat=seat, publish=_b_arg(args, "publish", default=True),
+            specialty=_s_arg(args, "specialty", default="").strip(),
         )
     if name == "studio_add":
-        _no_extra(args, ("table", "values", "seat", "publish"))
+        _no_extra(args, ("table", "values", "seat", "specialty", "publish"))
         return svc.add(
             _choice_arg(args, "table", sorted(content.STRUCTURAL_ADDS)),
             _values_arg(args, "values"),
             _choice_arg(args, "seat", list(seats.content_seats())),
             publish=_b_arg(args, "publish", default=True),
+            specialty=_s_arg(args, "specialty", default="").strip(),
         )
     if name == "studio_amend":
-        _no_extra(args, ("table", "row_id", "values", "reason", "by", "seat", "publish"))
+        _no_extra(args, ("table", "row_id", "values", "reason", "by", "seat",
+                         "specialty", "publish"))
         return svc.amend(
             _choice_arg(args, "table", list(content.AMENDABLE_TABLES)),
             _s_arg(args, "row_id", required=True).strip(),
@@ -785,10 +830,11 @@ def _call_tool(actor: Actor, name: str, args: dict) -> dict:
             _choice_arg(args, "seat", list(seats.content_seats())),
             by=_s_arg(args, "by", default="").strip(),
             publish=_b_arg(args, "publish", default=True),
+            specialty=_s_arg(args, "specialty", default="").strip(),
         )
     if name == "studio_decide":
         _no_extra(args, ("cand_id", "decision", "capability_id", "merge_into",
-                         "spec", "note", "seat", "publish"))
+                         "spec", "note", "seat", "specialty", "publish"))
         return svc.decide(
             _s_arg(args, "cand_id", required=True).strip(),
             _choice_arg(args, "decision", list(content.VALID_CANDIDATE_DECISIONS)),
@@ -798,6 +844,7 @@ def _call_tool(actor: Actor, name: str, args: dict) -> dict:
             spec=_s_arg(args, "spec", default=""),
             note=_s_arg(args, "note", default=""),
             publish=_b_arg(args, "publish", default=True),
+            specialty=_s_arg(args, "specialty", default="").strip(),
         )
     if name == "studio_publish":
         _no_extra(args, ())

@@ -49,7 +49,7 @@ class Capture(_RawEnv):
     def test_capture_file_is_content_addressed_and_idempotent(self):
         body = b"<html><body><h1>HBM \xe4\xbe\x9b\xe7\xbb\x99</h1></body></html>"
         src = self.write("notice.html", body)
-        rec = raw.capture_file(str(src), "technical")
+        rec = raw.capture_file(str(src), "technical", actor="ci-technical")
         rid = rec["id"]
         self.assertRegex(rid, r"^R-[0-9a-f]{16}$")
         self.assertFalse(rec["deduplicated"])
@@ -61,7 +61,7 @@ class Capture(_RawEnv):
         self.assertEqual(original.read_bytes(), body, "原件必须逐字节原样保存")
         self.assertTrue((self.raw_root / rid / "meta.json").is_file())
 
-        again = raw.capture_file(str(src), "research")
+        again = raw.capture_file(str(src), "research", actor="research-1")
         self.assertEqual(again["id"], rid)
         self.assertTrue(again["deduplicated"])
         self.assertEqual(again["captured_by"], "technical", "重复捕获不覆盖首次落地的凭证")
@@ -79,16 +79,16 @@ class Capture(_RawEnv):
 
     def test_missing_or_empty_file_is_rejected(self):
         with self.assertRaises(raw.RawError) as ctx:
-            raw.capture_file(str(self.dir / "no-such.txt"), "research")
+            raw.capture_file(str(self.dir / "no-such.txt"), "research", actor="research-1")
         self.assertIn("不存在", str(ctx.exception))
         empty = self.write("empty.txt", b"")
         with self.assertRaises(raw.RawError) as ctx:
-            raw.capture_file(str(empty), "research")
+            raw.capture_file(str(empty), "research", actor="research-1")
         self.assertIn("为空", str(ctx.exception))
 
     def test_non_pdf_binary_is_stored_but_not_text_extractable(self):
         blob = self.write("image.bin", b"\x89PNG\r\n\x1a\n\x00\x01binary")
-        rec = raw.capture_file(str(blob), "research")
+        rec = raw.capture_file(str(blob), "research", actor="research-1")
         self.assertEqual(rec["media_type"], "application/octet-stream")
         self.assertEqual((self.raw_root / rec["id"] / "original.bin").read_bytes(),
                          b"\x89PNG\r\n\x1a\n\x00\x01binary")
@@ -120,7 +120,7 @@ class Capture(_RawEnv):
                 return False
 
         with mock.patch.object(raw.urllib.request, "urlopen", return_value=_Resp()):
-            rec = raw.capture_url("https://example.com/start", "research")
+            rec = raw.capture_url("https://example.com/start", "research", actor="research-1")
         self.assertEqual(rec["source_kind"], "url")
         self.assertEqual(rec["source"], "https://example.com/start")
         self.assertEqual(rec["final_url"], "https://example.com/final.html")
@@ -130,13 +130,14 @@ class Capture(_RawEnv):
 
     def test_capture_url_rejects_non_http_scheme(self):
         with self.assertRaises(raw.RawError) as ctx:
-            raw.capture_url("file:///etc/passwd", "research")
+            raw.capture_url("file:///etc/passwd", "research", actor="research-1")
         self.assertIn("http/https", str(ctx.exception))
 
 
 class ExcerptMatching(_RawEnv):
     def capture(self, text: str, name: str = "source.txt") -> str:
-        return raw.capture_file(str(self.write(name, text)), "research")["id"]
+        return raw.capture_file(str(self.write(name, text)), "research",
+                                actor="research-1")["id"]
 
     def test_html_extraction_skips_script_style_and_normalizes_space(self):
         html = (
@@ -219,7 +220,7 @@ class PdfText(_RawEnv):
 
     def capture_pdf(self, text: str = "", *, empty: bool = False) -> dict:
         pdf = self.write("annual-report.pdf", make_pdf(text, empty=empty))
-        return raw.capture_file(str(pdf), "research")
+        return raw.capture_file(str(pdf), "research", actor="research-1")
 
     def test_pdf_text_layer_is_extracted_cached_and_promotable(self):
         body = "NVIDIA 10-K FY2025: TSMC manufactures substantially all of our wafers."
@@ -273,7 +274,7 @@ class RawTextApi(_RawEnv):
     def setUp(self):
         super().setUp()
         self.rid = raw.capture_file(str(self.write("page.html", "<p>HBM&nbsp;供给</p>")),
-                                    "research")["id"]
+                                    "research", actor="research-1")["id"]
 
         class _Quiet(serve.Handler):
             def log_message(self, *args):

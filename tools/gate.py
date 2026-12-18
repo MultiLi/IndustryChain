@@ -68,7 +68,8 @@ def _publish_loop(env: dict[str, str], data_dir: Path) -> None:
     print(f"▶ publish loop: before asml.note = {before!r}", flush=True)
 
     r = _must([py, "-m", "ic.desk", "set", "nodes", "asml",
-               "note=CI 闭环验证（test 沙盒）", "--seat", "research", "--json"],
+               "note=CI 闭环验证（test 沙盒）", "--seat", "research",
+               "--actor", "research-1", "--json"],
               env, capture=True)
     try:
         payload = json.loads(r.stdout)
@@ -85,7 +86,8 @@ def _publish_loop(env: dict[str, str], data_dir: Path) -> None:
 
     r = _must([py, "-m", "ic.desk", "amend", "nodes", "asml",
                "note=CI no-publish 验证", "--reason", "验证 --no-publish 不刷新产物",
-               "--by", "ci", "--seat", "research", "--no-publish", "--json"],
+               "--by", "ci", "--seat", "research", "--actor", "research-1",
+               "--no-publish", "--json"],
               env, capture=True)
     try:
         payload = json.loads(r.stdout)

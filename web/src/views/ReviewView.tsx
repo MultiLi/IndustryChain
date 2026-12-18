@@ -25,6 +25,7 @@ export default function ReviewView({ data, local, onSaved }: Props) {
     scope: 'evidence' as ReviewScope,
     verdict: 'uphold' as ReviewVerdict,
     reviewer: '',
+    actor: '',
     specialty: '',
     reason: '',
   })
@@ -69,14 +70,15 @@ export default function ReviewView({ data, local, onSaved }: Props) {
       scope: needStructural ? 'structural' : 'evidence',
       verdict: 'uphold',
       reviewer: '',
+      actor: '',
       specialty: '',
       reason: '',
     })
   }
 
   const submit = async (t: JudgmentTarget) => {
-    if (!draft.reviewer.trim() || !draft.reason.trim()) {
-      setMsg('复核人与理由必填。')
+    if (!draft.reviewer.trim() || !draft.reason.trim() || !draft.actor.trim()) {
+      setMsg('复核人、运行期 actor_id 与理由必填。')
       return
     }
     if (draft.scope === 'technical' && !draft.specialty.trim()) {
@@ -91,6 +93,7 @@ export default function ReviewView({ data, local, onSaved }: Props) {
       scope: draft.scope,
       verdict: draft.verdict,
       reviewer: draft.reviewer,
+      actor: draft.actor,
       specialty: draft.specialty,
       reason: draft.reason,
     })
@@ -109,7 +112,8 @@ export default function ReviewView({ data, local, onSaved }: Props) {
         <strong>复核不是独立席位，是带 scope 的盲态独立再取证</strong>
         <span>
           证据核对（evidence）由技术/行研兼任；技术判断（technical）仅技术专家且需领域；
-          结构自洽（structural）仅宏观研究者。复核 append-only，不改原核验结论。
+          结构自洽（structural）仅宏观研究者。复核 append-only，不改原核验结论；
+          复核人不得是原结论作者（同 actor_id 或同 reviewer 标识都会被拒）。
           任务行不展示原 verdict / 摘录；请独立读原文后再提交。
         </span>
       </div>
@@ -246,6 +250,15 @@ export default function ReviewView({ data, local, onSaved }: Props) {
                               disabled={!local}
                               value={draft.reviewer}
                               onChange={(e) => setDraft({ ...draft, reviewer: e.target.value })}
+                            />
+                          </label>
+                          <label className="field">
+                            <span>运行期 actor_id（独立于作者；由管理员指派）</span>
+                            <input
+                              disabled={!local}
+                              value={draft.actor}
+                              placeholder="reviewer / research-2 …"
+                              onChange={(e) => setDraft({ ...draft, actor: e.target.value })}
                             />
                           </label>
                           <label className="field">

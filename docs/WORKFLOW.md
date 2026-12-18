@@ -259,6 +259,11 @@ python3 -m tools.mcp_auth init --seats technical,research,macro --principal loca
 
 写工具显式带 `seat`（`technical|research|macro`），服务端先校验 MCP 凭证授予的席位集合，再由
 领域专家/职责矩阵校验字段/行/scope/层归属；读工具任意有效凭证可用（贡献者同时是读者）。
+凭证 `principal` 还必须作为运行期 actor 在 `<环境>/work/actors.json` 中存在 active 指派，且 expert_type、
+domain、specialties[] 与本次动作匹配（专长多选时必须显式 `specialty`）。actor 控制面属于数据根运行期数据，
+不入 git；由架构/运维用 `python3 -m ic.desk actors set/remove/bootstrap` 管理（prod 写入先备份并显式放行）。
+每次成功写回落 `actor_actions` 记录 actor 与 profile 版本；`review` 强制复核人 actor/reviewer 不等于作者。
+`goals --group-by slice` / `board` 与前端「协作看板」按 `(domain, expert_type, specialty)` 展示目标缺口与质量。
 写回语义集中在 `ic/content.py`，前端、MCP 与兼容 CLI 共用；MCP 工具描述与服务端规则只在
 `ic/studio.py` / `ic/mcp.py`，协议、token、工具清单与返回契约（含写成功/发布失败分离）见 [MCP.md](MCP.md)。
 内容侧环境规则：**判断写 prod，沙盒只做隔离试验**；写 prod 前先备份，写时显式 `IC_ALLOW_PROD_WRITE=1`，

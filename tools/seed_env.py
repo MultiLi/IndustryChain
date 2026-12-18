@@ -90,6 +90,11 @@ def seed_test(base: Path, seed: dict | None = None) -> dict:
             )
     _write_db(base, "data/store.sqlite", "store", seed)
     _empty_db(base, "marts/marts.sqlite", "marts")
+    # 测试沙盒需要一组可写的合成 actor 指派（运行期控制面，不来自领域包）；
+    # prod 永不 seed，由管理员用 `ic.desk actors set/bootstrap` 显式登记。
+    from ic import actors
+
+    actors.seed_test()
     # 文档库建空目录：docs.export 的输入必须存在；不预置假文档。
     (base / "docs").mkdir(parents=True, exist_ok=True)
     # 原始凭证目录：evidence.export 的输入 raw.vault 必须存在；test 不预置假原件。

@@ -20,6 +20,7 @@ import EvidenceView from './views/EvidenceView'
 import KnowledgeView from './views/KnowledgeView'
 import TechView from './views/TechView'
 import ObservationsView from './views/ObservationsView'
+import BoardView from './views/BoardView'
 
 /**
  * 一级导航按「用户要回答的问题」分区，不再按实现模块平铺：
@@ -56,6 +57,12 @@ const AREAS: { id: Area; label: string; title: string; desc: string }[] = [
     desc: '按优先级排队干活：核关系、补判断列、判候选能力',
   },
   {
+    id: 'board',
+    label: '协作看板',
+    title: '协作看板',
+    desc: '按领域 × 专家类型 × 专长看 actor 指派、目标缺口与质量指标；复核人与作者分离',
+  },
+  {
     id: 'system',
     label: '体系',
     title: '知识体系与信息网络',
@@ -86,7 +93,7 @@ const SUBS: Record<Exclude<Area, 'overview'>, SubGroup[]> = {
     {
       items: [
         { id: 'key', label: '关键技术', badge: (d) => d.capabilityEdges.length },
-        { id: 'observations', label: '科技观测', badge: (d) => d.stateVars.length },
+        { id: 'observations', label: '状态观测', badge: (d) => d.stateVars.length },
         { id: 'knowledge', label: '能力档案', badge: (d) => d.capabilities.length },
         { id: 'articles', label: '深度文章', badge: (d) => d.docs.length },
       ],
@@ -109,6 +116,13 @@ const SUBS: Record<Exclude<Area, 'overview'>, SubGroup[]> = {
         { id: 'pending', label: '待补判断列' },
         { id: 'candidates', label: '候选能力', badge: (d) => d.candidates.length },
         { id: 'review', label: '复核覆盖', badge: (d) => d.judgment.summary.debt },
+      ],
+    },
+  ],
+  board: [
+    {
+      items: [
+        { id: 'slices', label: '切片目标与质量', badge: (d) => d.board.slices.length },
       ],
     },
   ],
@@ -150,6 +164,7 @@ export default function App() {
     tech: 'key',
     network: 'capability',
     verify: 'queue',
+    board: 'slices',
     system: 'tiers',
     workbench: 'capabilities',
   })
@@ -328,6 +343,8 @@ export default function App() {
         {area === 'verify' && curSub === 'review' && (
           <ReviewView data={data} local={local} onSaved={reload} />
         )}
+
+        {area === 'board' && <BoardView data={data} />}
 
         {area === 'system' && <FrameworkView data={data} section={curSub as SystemSection} />}
 

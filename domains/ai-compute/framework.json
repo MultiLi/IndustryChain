@@ -56,7 +56,7 @@
       "verify_cost": "到期回填",
       "strategy": "让结构可被证伪；逾期不回填等于把错判藏起来",
       "queue_weight": 0,
-      "tables": ["predictions", "assumptions", "reviews", "amendments", "evidence_links"]
+      "tables": ["predictions", "assumptions", "reviews", "amendments", "evidence_links", "actor_actions"]
     },
     {
       "id": "fin",
@@ -141,6 +141,7 @@
     "amendments": "修改记录为空：还没有人用 amend 纠正过已写入的行。任何 amend 都会在这里留一行旧值，改了什么、谁改的、为什么改，以这张表为准。",
     "reviews": "复核意见为空：核验结论还没有第二意见。复核是带 scope 的同领域独立再取证（evidence / technical / structural），append-only，不覆盖原结论；承重项需至少两个不同 scope 且包含 structural。",
     "evidence_links": "证据链为空：还没有带 raw 原件的 promote。每次核验升级都绑定一条不可变原件（raw/<id>/ 原件 + meta），摘录必须能在原件文本中找到；本表是 raw → 判断的机器可读凭证，append-only。",
+    "actor_actions": "运行期 actor 动作审计为空：还未发生过带 actor 指派的写回。每条记录保存 actor_id、expert_type、domain、specialty、profile_version 与 registry_version；与 work/actors.json 一起解释历史结论，不改判断字段。",
     "fin_quarterly": "财务层为空，PMF 评分卡与同链条交叉验证都开不了。"
   },
 

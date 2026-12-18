@@ -1,6 +1,6 @@
 import type {
-  Assumption, Candidate, Capability, CapabilityEdge, Dataset, Doc, Edge, EvidenceData, Framework,
-  Holder, Judgment, Meta, Node, Prediction, QueueRow, Review, ShadowEdge, StateVar,
+  Assumption, BoardData, Candidate, Capability, CapabilityEdge, Dataset, Doc, Edge, EvidenceData,
+  Framework, Holder, Judgment, Meta, Node, Prediction, QueueRow, Review, ShadowEdge, StateVar,
 } from './types'
 
 const base = import.meta.env.BASE_URL
@@ -22,7 +22,7 @@ async function getJsonOr<T>(name: string, fallback: T): Promise<T> {
 
 export async function loadDataset(): Promise<Dataset> {
   const [nodes, edges, shadow, queue, capabilities, capabilityEdges, holders, meta, framework,
-    candidates, docs, reviews, judgment, evidence, stateVars, predictions, assumptions] =
+    candidates, docs, reviews, judgment, evidence, stateVars, predictions, assumptions, board] =
   await Promise.all([
     getJson<Node[]>('nodes'),
     getJson<Edge[]>('edges'),
@@ -42,10 +42,23 @@ export async function loadDataset(): Promise<Dataset> {
     getJsonOr<StateVar[]>('state_vars', []),
     getJsonOr<Prediction[]>('predictions', []),
     getJsonOr<Assumption[]>('assumptions', []),
+    getJsonOr<BoardData>('board', {
+      domain: { id: '', name: '', description: '' },
+      expert_types: [],
+      actors: {
+        control_file: '',
+        fingerprint: '',
+        total_assignments: 0,
+        active_assignments: 0,
+        assignments: [],
+      },
+      slices: [],
+      unattributed: {},
+    }),
   ])
   return {
     nodes, edges, shadow, queue, capabilities, capabilityEdges, holders, meta, framework, candidates,
-    docs, reviews, judgment, evidence, stateVars, predictions, assumptions,
+    docs, reviews, judgment, evidence, stateVars, predictions, assumptions, board,
   }
 }
 
@@ -81,6 +94,8 @@ export interface VerifyPayload {
   raw: string
   evidence_excerpt: string
   reviewer: string
+  actor: string
+  specialty: string
   decision: 'promote' | 'reject' | 'hold'
 }
 
@@ -106,6 +121,7 @@ export interface ReviewPayload {
   verdict: 'uphold' | 'challenge' | 'insufficient'
   reason: string
   reviewer: string
+  actor: string
   seat: string
   specialty: string
   note?: string

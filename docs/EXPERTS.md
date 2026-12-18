@@ -7,10 +7,65 @@
 |---|---|---|---|
 | 专家类型（全局） | `experts/registry.toml` + `experts/<type>/{profile.toml,playbook.md}` | 这类专家的方法、证据标准、可执行动作、复核资格、competency 清单与通用 playbook | 低（内核级契约，PR + `make ci`） |
 | 领域职责（领域包） | `domains/<domain>/responsibilities.json` | 本领域的判断槽位归哪类专家、用哪个 competency；本领域承认的专长（specialty） | 中（随领域口径变更，PR + `make ci`） |
-| 运行期指派（后续） | 控制面 / 数据根（不在本 PR） | 哪个 actor 以哪类专家身份、服务于哪个领域/专长、是否激活 | 高（人员/agent 调度，不写仓内契约） |
+| 运行期指派 | 数据根 `work/actors.json`（`ic/actors.py` 管理，不入 git） | 哪个 actor 以哪类专家身份、服务于哪个领域/专长、是否激活 | 高（人员/agent 调度，不写仓内契约） |
 
-生效权限 = 全局专家 profile（动作与复核资格）∩ 领域职责（槽位归属与 competency）∩ 运行期指派（后续）。
-`ic/seats.py` 把前两者编译成既有权工作台消费的生效矩阵，因此 M:N 不会产生 M×N 份权限表。
+生效权限 = 凭证/交界面声明席位 ∩ 运行期 actor 指派（`actor_id × expert_type × domain × specialties[] × active`）
+∩ 全局专家 profile（动作与复核资格）∩ 领域职责（槽位归属与 competency）。
+`ic/seats.py` 把全局 profile 与领域职责编译成既有权工作台消费的生效矩阵，因此 M:N 不会产生
+M×N 份权限表；`ic/actors.py` 在每次写回时解析运行期指派并校验。
+
+## 运行期 actor 控制面
+
+文件在当前环境的 `<数据根>/<env>/work/actors.json`，属于高变更的调度数据，不进 git；
+随环境隔离并受 prod 策展区只读守卫与备份保护（写入需显式 `IC_ALLOW_PROD_WRITE=1`）。
+
+```json
+{
+  "version": 1,
+  "domain": "ai-compute",
+  "experts_registry_version": 1,
+  "assignments": [
+    {"actor_id": "tech-1", "expert_type": "technical", "domain": "ai-compute",
+     "specialties": ["equipment", "material"], "active": true},
+    {"actor_id": "research-1", "expert_type": "research", "domain": "ai-compute",
+     "specialties": [], "active": true},
+    {"actor_id": "macro-1", "expert_type": "macro", "domain": "ai-compute",
+     "specialties": [], "active": true}
+  ]
+}
+```
+
+- `version` 是控制面格式版本；`domain` 与 `experts_registry_version` 显式钉住当前领域包与
+  全局注册表版本，不匹配时 fail-closed 要求显式升级，不静默沿用旧指派。
+- `(actor_id, expert_type, domain)` 唯一；`actor_id` 只允许小写字母/数字/下划线/点/连字符。
+  `technical` 指派必须至少一个领域 `specialties`，其他类型可空；所有专长都必须属于当前领域包。
+- **MCP 入口**：已认证凭证的 `principal` 就是 `actor_id`；凭证 `seats` 是席位上限，服务端写工具
+  再按 actor 指派的 `expert_type/domain/specialties` 校验（`ic/studio.py` → `ic/content.py`）。
+- **CLI/前端本地入口**：无认证，`--actor`/`IC_ACTOR` 或表单里的 actor 是显式自报标识；同样必须
+  在控制面登记，否则拒绝。身份只用于防误用与追溯，不是安全边界。
+- **专长选择**：指派只有一个专长时自动选中；多个专长时必须显式给 `specialty`
+  （`technical` 的 `scope=technical` 仍要求显式领域专长）；不猜、不默认第一个。
+- **落库归因**：每次成功写回（capture/verify/review/set/append/add/amend/decide）在同一事务
+  向 `actor_actions` 追加 `action/actor_id/expert_type/domain/specialty/profile_version/
+  expert_registry_version/tier/ref_id`。`runs.jsonl` 另记 `experts` 与 `actors` 内容指纹。
+- **复核人 ≠ 作者**：`review` 同时比较 `actor_id` 与 `reviewer` 显示标识；任一命中该目标
+  任一历史结论作者（新 `actor_actions` 或旧 `evidence_links`/`verify_queue`）就拒绝且不追加。
+  独立复核须由不同 actor 凭证提交；无法换 actor 时只能报告分歧，不能盖章。
+
+管理命令由架构/运维在目标数据根执行（写入遵循该环境守卫；prod 先 `make backup ENV=prod`）：
+
+```bash
+python3 -m ic.desk actors list --json
+python3 -m ic.desk actors set tech-1 --expert technical --specialty equipment --specialty memory --json
+python3 -m ic.desk actors set tech-1 --expert technical --specialty equipment --inactive --json
+python3 -m ic.desk actors set research-1 --expert research --json
+python3 -m ic.desk actors remove research-1 --expert research --json
+python3 -m ic.desk actors bootstrap --from-ledger --json   # 首次迁移：从旧核验/复核台账推导，歧义项列 skipped
+```
+
+`actors bootstrap --from-ledger` 只读旧 `evidence_links`、`reviews`、`verify_queue` 推导；只接受
+能确定专家类型与专长的项，歧义项（如仅有 evidence scope 的复核人）列入 `skipped` 交管理员决定，
+不自动授予写权限。已有任何指派时拒绝 bootstrap，避免覆盖。
 
 ## 目录
 
@@ -25,6 +80,8 @@ experts/                         # 全局，领域无关
 
 domains/ai-compute/
 ├── responsibilities.json        # 只引用专家 id 与 competency id
+├── playbooks/<type>.md          # 可选：本领域独到战术（没有就沿用全局）
+├── sources.toml                 # 可选：本领域检索来源（按专家类型/专长提示）
 └── ...                          # framework/enums/seed 等其他领域契约
 ```
 
@@ -114,7 +171,7 @@ domains/ai-compute/
   CLI 新参数 `--specialty`；`--domain` 保留为兼容别名。`reviews.reviewer_domain` 是历史存储列名，
   语义就是 specialty，为避免破坏策展数据不改列名。
 - **专家类型（expert type）**：全局方法角色（`technical` / `research` / `macro`），
-  由 `--seat` 或 `IC_SEAT` 声明。
+  由 MCP 工具 `seat` / CLI `--seat`（或 `IC_SEAT`）声明，并须与运行期 actor 指派一致。
 
 ## M:N 的维护规则
 
@@ -125,9 +182,10 @@ domains/ai-compute/
    （以及新类型要参与的职责规则）。已有领域未引用它前，其权限不变。
 3. **改领域归属**：只改该领域 `responsibilities.json`，不改专家 profile；若需要新的 competency，
    先给对应专家类型在全局 profile 里补充 competency（方法级能力，不带领域事实）。
-4. **人员/agent 调度**：后续控制面以 `(actor_id, expert_type, domain, specialties[], active)` 指派；
-   不改领域职责与专家 profile。落库记录要同时保留 `actor_id + expert_type + domain + specialty +
-   profile_version`，历史结论才可解释。当前仍是 `--seat` 自报席位，尚无 actor 控制面。
+4. **人员/agent 调度**：用 `ic.desk actors set/remove` 维护数据根内
+   `(actor_id, expert_type, domain, specialties[], active)`，不改领域职责与专家 profile。
+   每次写回由 `actor_actions` 保留 `actor_id + expert_type + domain + specialty +
+   profile_version + expert_registry_version`；MCP 的 `actor_id` 来自已认证 principal。
 5. **版本**：专家 profile 与注册表 `version` 表达方法语义变化；领域包 `experts_registry_version`
    显式钉住兼容版本，`responsibilities.json.version` 表达职责矩阵自身变化。
 6. **防漂移**：`ic/seats.py::validation_errors()` 在 `make arch` 与单测中强制引用合法、覆盖完整；
@@ -136,5 +194,25 @@ domains/ai-compute/
 ## Playbook 分层
 
 - 全局：`experts/<type>/playbook.md` —— 跨领域通用的方法底线与禁区。
-- 领域：`domains/<domain>/playbooks/<type>.md` 或 `sources.toml` —— 只写该领域独到的检索来源、
-  口径阈值与战术；没有就回退全局版。不要为每个 `(领域, 专家)` 组合复制一份通用文本。
+- 领域：`domains/<domain>/playbooks/<type>.md` —— 只写该领域独到的判读陷阱、口径阈值与战术；
+  没有就用全局版。不要为每个 `(领域, 专家)` 组合复制一份通用文本。
+- 领域：`domains/<domain>/sources.toml` —— 可选的检索来源清单（`id/title/url/purpose`，
+  可选 `kind/expert_types/specialties/notes`）；只指向公开入口或一手披露页，不是事实结论，
+  也不自动抓取；`technical` 有专长时可据此收窄来源。`domain.sources_for(expert_type, specialty)`
+  是唯一读取口径，MCP `studio://schema/manifest` / `ic.desk agent --json` 的 `playbooks`
+  会给出全局路径、领域路径与适用来源。
+- 领域 `playbooks/` 下文件名只能是已注册的 `<type>.md`；正文至少 40 字符，未知类型/过短文件
+  让 `make arch` 硬失败。`sources.toml` 校验版本、必需字段、http/https URL、唯一 id 与专长子集。
+
+## 预留专家类型（尚未注册，不产生权限）
+
+不为“可能会用到”提前注册空角色；等触发条件满足再走专家注册表 PR：
+
+- `finance`：当现金流、资本开支强度、单位经济性等财务判断成为需要独立核验的**判断槽位**
+  （写入判断表/影响核心结论），且 `technical`/`research` 的 competency 无法无越权容纳时启用。
+- `policy`：当出口管制、补贴、法规等政策约束成为独立的结构判断槽位，并需要独立来源等级与
+  复核尺度时启用。
+
+启用时在 `experts/` 新建 `<type>/profile.toml` + `playbook.md`、登记 `registry.toml` 并升版本，
+同步各领域 `responsibilities.json.experts_registry_version` 与职责矩阵；未注册前不在
+`work/actors.json` 指派、不新增本领域槽位。

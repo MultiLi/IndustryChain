@@ -269,10 +269,12 @@ class Handler(SimpleHTTPRequestHandler):
                 reviewer = str(body.get("reviewer", "")).strip()
                 decision = str(body.get("decision", "")).strip()
                 raw_id = str(body.get("raw", "") or body.get("raw_id", "")).strip()
+                actor = str(body.get("actor", "")).strip()
+                specialty = str(body.get("specialty", "")).strip()
                 if not edge_id:
                     return self._json(400, {"ok": False, "error": "缺少 edge_id"})
                 message = content.verify(tier, edge_id, decision, excerpt, reviewer, seat,
-                                         raw_id=raw_id)
+                                         raw_id=raw_id, actor=actor, specialty=specialty)
             else:
                 ref_id = str(body.get("ref_id", "")).strip()
                 if not ref_id:
@@ -287,6 +289,7 @@ class Handler(SimpleHTTPRequestHandler):
                     str(body.get("scope", "")).strip(),
                     str(body.get("specialty", body.get("domain", ""))).strip(),
                     str(body.get("seat", "")).strip(),
+                    str(body.get("actor", "")).strip(),
                 )
         except content.ContentError as e:
             return self._json(400, {"ok": False, "error": str(e)})

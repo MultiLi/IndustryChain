@@ -50,6 +50,23 @@ python3 -m tools.mcp_auth init --rotate   # 轮换
 初始化和轮换时 token 会在终端显示一次；`/health` 与应用日志都不返回 token。
 凭证文件或环境变量存在但非法（太短、未知席位、坏 JSON）会让服务启动失败（fail-closed），不会静默放宽。
 
+**凭证只确定 principal 与席位上限；principal 还必须作为 actor 指派到当前领域。** 运行期 actor 控制面在
+当前环境 `<数据根>/<env>/work/actors.json`（`ic/actors.py`），由架构/运维显式管理：
+
+```bash
+python3 -m ic.desk actors set local-editor --expert research --json
+python3 -m ic.desk actors set tech-1 --expert technical --specialty equipment --specialty foundry --json
+python3 -m ic.desk actors list --json
+```
+
+MCP 凭证的 `principal` 就是 `actor_id`（调用工具不另传 actor；请求体里的 `actor` 字段不存在）。
+写操作有效权限 = 凭证被授予 seat ∩ actor 的 `(expert_type, domain, specialties[], active)` 指派 ∩
+专家 profile × 领域职责矩阵。未登记/停用 actor、专长不符或多专长未在本次工具参数 `specialty` 指定，
+返回 `CONTENT_REJECTED`。每次成功写回落 `actor_actions`（含 profile 版本）。
+复核人不得为目标任一结论作者：同一凭证 principal 自核自验会被拒，必须由另一个已认证 actor 凭证提交。
+CI/test 沙盒的合成 actor 由 `tools/seed_env.py` 写入；prod 需管理员显式登记，首次可用
+`python3 -m ic.desk actors bootstrap --from-ledger --json`（只迁移可确定项，歧义列 skipped）。
+
 > **prod 写判断的守卫没有变**：prod 服务仍默认 `IC_ALLOW_PROD_WRITE=0`，策展区只读；
 > 要通过 MCP 在 prod 写回，必须按既有规则显式允许写（且先 `make backup ENV=prod`）。
 > MCP 的 Bearer 凭证和席位授权是在此之上的外部服务层授权，不是替代。
@@ -128,7 +145,8 @@ agent 通过 MCP 工具工作；人用同一服务的前端阅读/操作。内�
 | 工具 | 说明 |
 |---|---|
 | `studio_status` | 统一判断投影：核验进度、复核覆盖/欠账、候选判决、空列缺口 |
-| `studio_goals` | 按席位给目标、实时缺口与建议工具（`seat` 可 `all`） |
+| `studio_goals` | 按席位/专长切片给目标、实时缺口与建议工具（`seat` 可 `all`，可选 `specialty`；返回当前 principal 的 actor 指派） |
+| `studio_board` | 协作质量看板：actor 指派 + 按 `(domain, expert_type, specialty)` 切片的 goals 与质量指标；可选 `seat`/`specialty` 过滤 |
 | `studio_next` | 按核验预算排序的待办（`limit`、可选 `seat`） |
 | `studio_reviewable` | 盲态复核任务；只给对象、承重原因、已有/缺失 scope，不泄漏原 verdict/note/摘录 |
 | `studio_show` | 单条记录上下文；盲态复核提交前不得用它查看原判断 |
@@ -153,6 +171,10 @@ agent 通过 MCP 工具工作；人用同一服务的前端阅读/操作。内�
 | `studio_decide` | 候选能力判决（accept 须 capability_id，merge 须 merge_into，split 须 note） |
 | `studio_publish` | 显式重建 PUBLISH_CHAIN 派生与页面导出；不写判断资产；需至少一个内容席位 |
 
+写工具的 `seat` 与开发席位矩阵校验字段/层/scope 不变；`technical` actor 指派多个专长时必须传
+`specialty`（或批量每项带 `specialty`），`scope=technical` 仍必须显式给出领域专长。所有写工具
+默认自动发布；`--specialty` 对应 JSON 字段 `specialty`，未知专长按参数错误/`INVALID_ARGUMENTS` 拒绝。
+
 **资源（`resources/list`，JSON）**：`studio://status`、`studio://schema/manifest`、
 `studio://schema/enums`、`studio://guide/field-notes`。枚举、表结构与可写字段一律以当前领域包
 （`IC_DOMAIN`）与 `studio://schema/manifest` 为准，不要硬编码 AI 算力枚举。
@@ -164,8 +186,11 @@ agent 通过 MCP 工具工作；人用同一服务的前端阅读/操作。内�
 - Bearer token 由一个 `principal` 使用；`IC_MCP_SEATS` / `auth.json.seats` 限定它的写席位集合。
   读工具不因席位受限；写工具的 `seat` 只能在该集合内选，之后再由全局 `experts/` 与领域
   `responsibilities.json` 编译的生效权限矩阵校验字段/行/scope/层（`technical` 复核用 `specialty`）。
+  同时还要通过运行期 actor 指派（`ic/actors.py`）并落库 `actor_actions`；凭证 principal 未登记则不获得写权限。
   为了最小权限，建议按调用者分别配置不同 token/进程或至少用明确席位子集；宏观凭证通常只需 `macro`（复核）或只读。
 - 写操作在服务端进程内由一把可重入锁串行化（写库 + 自动发布）；不提供跨进程写锁。
   不要在服务运行时用旧 CLI/`ic.desk` 并发写同一数据根。前端旧写接口暂时保留兼容，正式自动化只走 MCP。
+- 旧 CLI/前端写表单无认证，`--actor`/表单 actor 是显式自报标识；仍必须在同一环境 `work/actors.json`
+  有 active 指派，写回同样落 `actor_actions` 并强制复核人 ≠ 作者。它们不是安全边界。
 - 外部调用者不要把 MCP 当通用执行器；`tools/list` 中没有 SQL、任意 shell、构建/部署工具，
   内容 skill 只能编排 `studio_*` 工具。

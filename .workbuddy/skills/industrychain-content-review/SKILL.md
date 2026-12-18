@@ -13,6 +13,8 @@ verdict 上写评语：它由有资格的同领域专家兼任，按封闭清单
 
 先按 `industrychain-content` 确认席位与动作：**内容生产（`studio_verify` 等）不是复核；复核也不得改判断字段。**
 所有动作通过 Studio MCP 工具完成，不跑 CLI、不改库。
+开始前读全局 `experts/<席位>/playbook.md` 与当前领域 `domains/<domain>/playbooks/<席位>.md`（若存在）；
+`studio://schema/manifest` 的 `playbooks` 给出当前领域路径与来源。
 
 ## 身份与资格
 
@@ -28,6 +30,10 @@ verdict 上写评语：它由有资格的同领域专家兼任，按封闭清单
 - 没有资格就是没有资格：超出自己 scope 封闭清单的问题不判，交回对应专业席位；不靠换 `seat` 或换 `scope` 绕过。
 - 工具参数里的 `seat` 必须显式给出；MCP 凭证须被授予该席位，服务端再按全局专家注册表
   `experts/` ∩ 领域职责 `domains/<domain>/responsibilities.json` 校验复核资格。凭证授权与席位资格是两道独立校验。
+- **独立 actor**：MCP 凭证的 `principal` 必须是当前环境 `work/actors.json` 中 active 的 actor，
+  且本次复核的 `actor_id` 与 `reviewer` 标识都不得等于该目标任一结论作者。同一凭证/同一 actor
+  不能自核自验；服务端会以 `CONTENT_REJECTED` 拒绝且不写 `reviews`。需要换独立复核人的凭证；
+  做不到时如实报告分歧，不绕过或改原结论。复核同样落 `actor_actions`（actor + profile 版本）。
 - `specialty` 的合法取值随当前领域包变化；technical scope 的 `specialty` 必须是非空专长值，优先用
   `studio://schema/enums` 或 `studio_guide` 查，不要硬编码 AI 算力枚举。
 
@@ -83,6 +89,8 @@ verdict 上写评语：它由有资格的同领域专家兼任，按封闭清单
   `reason` 必填。
 - `reviewer` 可留空，服务端使用已认证主体 `principal`；填了会记录为该标识。
   `note` 是可选补充说明。
+- 若当前 actor 的 technical 指派有多个专长，`scope=technical` 仍必须显式给 `specialty`，
+  且该专长须在 actor 指派与领域 `specialties` 中。
 - 目标必须真实存在且已有结论；派生承重候选（单点候选、sole）也可先进入复核投影。
   对不存在的条目或未结论对象强加 `uphold` 不是复核，服务端会拒绝。
 - 工具返回 `{ok, tool, data}`；检查 `data.published`（默认自动发布）与 `data.publish_error`。
@@ -156,6 +164,7 @@ core 条目 ∪ 单点候选 ∪ role=sole
 - ✗ 改 `reviews` 已有行或尝试 amend reviews／通用 append reviews
 - ✗ 复核前调用 `studio_show` 偷看原 verdict／note／摘录，或用 `studio_records`/`studio_raw_text`
   翻原判断行与摘录，或先看已有复核理由再“独立”给结论
+- ✗ 用日志里同一 actor_id / 同一 reviewer 标识复核自己的结论；复核人 ≠ 作者，换独立凭证
 - ✗ 做超出本席位资格或 scope 封闭清单的判断；宏观做 `evidence`／`technical` 或写判断字段
 - ✗ 改代码、领域包、枚举、口径、前端、测试；不通过 Studio MCP 工具写回；直接编辑 SQLite 策展库
 - ✗ 把“独立复核”做成流水线盖章：没有重新取证、没有清单依据的 `uphold` 不是复核
