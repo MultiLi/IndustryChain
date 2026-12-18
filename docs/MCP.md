@@ -29,7 +29,7 @@ make preview ENV=test
 ### 方式二：数据根凭证文件（适合常驻服务/launchd）
 
 不设置 token 环境变量时，服务端读取当前数据根/环境的 `<IC_DATA_ROOT>/<env>/mcp/auth.json`；
-prod 的 launchd 服务无需改 plist 即可自动加载：
+prod 的 launchd 服务无需改 plist 即可自动加载。单凭证沿用旧格式：
 
 ```json
 {
@@ -39,16 +39,37 @@ prod 的 launchd 服务无需改 plist 即可自动加载：
 }
 ```
 
-用仓内小工具生成（自动 `chmod 600`，文件在仓外；`--seats none` 生成只读凭证）：
+多个 actor 各自持有独立凭证（推荐：生产者与独立复核人分开，每个 `principal` 对应
+`work/actors.json` 中已指派的 actor）：
+
+```json
+{
+  "credentials": [
+    {"token": "<不小于16字符的随机令牌 A>", "principal": "local-editor", "seats": ["technical", "research"]},
+    {"token": "<不小于16字符的随机令牌 B>", "principal": "macro-1", "seats": ["macro"]}
+  ]
+}
+```
+
+每个凭证独立绑定 `principal` 与可写席位上限；服务端按请求的 Bearer token 选择对应
+`Actor`，再走 actor 指派与席位矩阵校验。`credentials` 非空、token 不重复、principal
+不重复；未知字段、混合单/多凭证字段或非法席位均 fail-closed。
+
+用仓内小工具管理（自动 `chmod 600`，文件在仓外；`--seats none`/留空 = 只读）：
 
 ```bash
 python3 -m tools.mcp_auth init --seats technical,research,macro --principal local-editor
-python3 -m tools.mcp_auth show            # 只看元信息；--token 打印令牌
-python3 -m tools.mcp_auth init --rotate   # 轮换
+python3 -m tools.mcp_auth add --principal macro-1 --seats macro   # 新增独立复核 actor 凭证，保留既有凭证
+python3 -m tools.mcp_auth list                                    # 只看主体与席位，不打印 token
+python3 -m tools.mcp_auth show [--principal macro-1] [--token]    # 查看元信息；--token 才显示令牌
+python3 -m tools.mcp_auth rotate --principal macro-1              # 只轮换该主体 token
+python3 -m tools.mcp_auth remove --principal macro-1              # 撤销该主体凭证
+python3 -m tools.mcp_auth init --rotate                           # 单凭证旧格式轮换
 ```
 
-初始化和轮换时 token 会在终端显示一次；`/health` 与应用日志都不返回 token。
-凭证文件或环境变量存在但非法（太短、未知席位、坏 JSON）会让服务启动失败（fail-closed），不会静默放宽。
+初始化、新增与轮换时 token 会在终端显示一次；`/health` 与应用日志都不返回 token。
+凭证文件或环境变量存在但非法（太短、未知席位、坏 JSON、重复 token/principal）会让服务
+启动失败（fail-closed），不会静默放宽。
 
 **凭证只确定 principal 与席位上限；principal 还必须作为 actor 指派到当前领域。** 运行期 actor 控制面在
 当前环境 `<数据根>/<env>/work/actors.json`（`ic/actors.py`），由架构/运维显式管理：
@@ -64,6 +85,8 @@ MCP 凭证的 `principal` 就是 `actor_id`（调用工具不另传 actor；请�
 专家 profile × 领域职责矩阵。未登记/停用 actor、专长不符或多专长未在本次工具参数 `specialty` 指定，
 返回 `CONTENT_REJECTED`。每次成功写回落 `actor_actions`（含 profile 版本）。
 复核人不得为目标任一结论作者：同一凭证 principal 自核自验会被拒，必须由另一个已认证 actor 凭证提交。
+只为独立复核而新增凭证时，用 `tools.mcp_auth add --principal <复核 actor> --seats <seat>` 单独发 token，
+不要复用生产者的 token，也不要靠改 `reviewer` 显示名规避；`reviewer`/显示标识与凭证 `actor_id` 都会校验。
 CI/test 沙盒的合成 actor 由 `tools/seed_env.py` 写入；prod 需管理员显式登记，首次可用
 `python3 -m ic.desk actors bootstrap --from-ledger --json`（只迁移可确定项，歧义列 skipped）。
 
@@ -183,11 +206,12 @@ agent 通过 MCP 工具工作；人用同一服务的前端阅读/操作。内�
 
 - 服务只绑定 `127.0.0.1`（见 `ic/serve.py`）；若要跨机访问，请放在 TLS/反向代理后并自行做网络访问控制。
   服务端不做 TLS 终止、多租户或限流，`/health` 无认证但不含机密。
-- Bearer token 由一个 `principal` 使用；`IC_MCP_SEATS` / `auth.json.seats` 限定它的写席位集合。
+- 每个 Bearer token 绑定一个 `principal` 与写席位上限（`IC_MCP_SEATS` 或 `auth.json` 中对应凭证的 `seats`）。
   读工具不因席位受限；写工具的 `seat` 只能在该集合内选，之后再由全局 `experts/` 与领域
   `responsibilities.json` 编译的生效权限矩阵校验字段/行/scope/层（`technical` 复核用 `specialty`）。
   同时还要通过运行期 actor 指派（`ic/actors.py`）并落库 `actor_actions`；凭证 principal 未登记则不获得写权限。
-  为了最小权限，建议按调用者分别配置不同 token/进程或至少用明确席位子集；宏观凭证通常只需 `macro`（复核）或只读。
+  `auth.json` 的 `credentials` 数组支持多个 actor 各自持有独立 token；为了最小权限，
+  生产者与独立复核人应使用不同 actor 的凭证，宏观复核凭证通常只需 `macro` 席位（或只读）。
 - 写操作在服务端进程内由一把可重入锁串行化（写库 + 自动发布）；不提供跨进程写锁。
   不要在服务运行时用旧 CLI/`ic.desk` 并发写同一数据根。前端旧写接口暂时保留兼容，正式自动化只走 MCP。
 - 旧 CLI/前端写表单无认证，`--actor`/表单 actor 是显式自报标识；仍必须在同一环境 `work/actors.json`

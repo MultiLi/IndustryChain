@@ -20,11 +20,12 @@ from pathlib import Path
 from unittest import mock
 
 from ic import config, mcp, raw, registry, runner, seats, serve, studio, tables
-from ic.mcp import McpConfig, McpConfigError
+from ic.mcp import McpConfig, McpConfigError, McpCredential
 from ic.studio import Actor, StudioError, StudioService
 from tools import mcp_auth
 
 TOKEN = "mcp-test-token-0123456789abcdef"
+TOKEN2 = "mcp-test-second-token-0123456789"
 MCP_ENV_KEYS = (
     "IC_MCP_TOKEN", "IC_MCP_TOKEN_FILE", "IC_MCP_SEATS", "IC_MCP_PRINCIPAL",
     "IC_MCP_ALLOWED_ORIGINS", "IC_MCP_MAX_BODY_BYTES",
@@ -192,6 +193,105 @@ class ConfigLoading(_McpEnv):
         (base / "mcp" / "auth.json").write_text("{not-json", encoding="utf-8")
         with mock.patch.object(config, "BASE", base), self.assertRaises(McpConfigError):
             self._load_with_env()
+
+    def test_multi_credential_auth_file_binds_each_token_to_its_actor(self):
+        base = self.dir / "multi-base"
+        (base / "mcp").mkdir(parents=True)
+        auth = base / "mcp" / "auth.json"
+        auth.write_text(json.dumps({"credentials": [
+            {"token": TOKEN, "principal": "research-1", "seats": ["research"]},
+            {"token": TOKEN2, "principal": "macro-1", "seats": ["macro"]},
+        ]}), encoding="utf-8")
+        auth.chmod(0o600)
+        with mock.patch.object(config, "BASE", base):
+            cfg = self._load_with_env()
+        self.assertEqual(len(cfg.all_credentials()), 2)
+        first = cfg.authenticate(f"Bearer {TOKEN}")
+        second = cfg.authenticate(f"Bearer {TOKEN2}")
+        self.assertEqual((first.principal, first.allowed_seats), ("research-1", ("research",)))
+        self.assertEqual((second.principal, second.allowed_seats), ("macro-1", ("macro",)))
+        self.assertIsNone(cfg.authenticate("Bearer wrong-token-0123456789"))
+
+    def test_multi_credential_auth_file_rejects_ambiguous_or_duplicate_entries(self):
+        base = self.dir / "bad-multi"
+        (base / "mcp").mkdir(parents=True)
+        auth = base / "mcp" / "auth.json"
+        bad_docs = [
+            {"credentials": []},
+            {"credentials": [{"token": TOKEN, "seats": []}]},
+            {"credentials": [
+                {"token": TOKEN, "principal": "a", "seats": []},
+                {"token": TOKEN, "principal": "b", "seats": []},
+            ]},
+            {"credentials": [
+                {"token": TOKEN, "principal": "a", "seats": []},
+                {"token": TOKEN2, "principal": "a", "seats": []},
+            ]},
+            {"credentials": [{"token": TOKEN, "principal": "a", "seats": []}],
+             "token": TOKEN2},
+            {"credentials": [{"token": TOKEN, "principal": "a", "seats": ["bogus"]}]},
+        ]
+        for doc in bad_docs:
+            auth.write_text(json.dumps(doc), encoding="utf-8")
+            with mock.patch.object(config, "BASE", base), \
+                    self.assertRaises(McpConfigError, msg=json.dumps(doc)):
+                self._load_with_env()
+
+    def test_auth_tool_add_rotate_remove_independent_actor(self):
+        base = self.dir / "multi-tool-base"
+        path = base / "mcp" / "auth.json"
+        out = StringIO()
+        with mock.patch.object(config, "BASE", base), redirect_stdout(out):
+            self.assertEqual(mcp_auth.main(["init", "--seats", "research",
+                                            "--principal", "research-1"]), 0)
+        first = json.loads(path.read_text(encoding="utf-8"))
+        self.assertNotIn("credentials", first)
+        self.assertEqual(first["principal"], "research-1")
+
+        out = StringIO()
+        with mock.patch.object(config, "BASE", base), redirect_stdout(out):
+            self.assertEqual(mcp_auth.main(["add", "--principal", "macro-1",
+                                            "--seats", "macro"]), 0)
+        added_out = out.getvalue()
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(len(doc["credentials"]), 2)
+        by_principal = {c["principal"]: c for c in doc["credentials"]}
+        self.assertEqual(by_principal["research-1"]["token"], first["token"])
+        self.assertEqual(by_principal["macro-1"]["seats"], ["macro"])
+        self.assertIn(by_principal["macro-1"]["token"], added_out)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+        out = StringIO()
+        with mock.patch.object(config, "BASE", base), redirect_stdout(out):
+            self.assertEqual(mcp_auth.main(["list"]), 0)
+        listing = out.getvalue()
+        self.assertIn("macro-1", listing)
+        self.assertNotIn(by_principal["macro-1"]["token"], listing)
+
+        out = StringIO()
+        with mock.patch.object(config, "BASE", base), redirect_stdout(out):
+            self.assertEqual(mcp_auth.main(["show", "--principal", "macro-1",
+                                            "--token"]), 0)
+        shown = out.getvalue()
+        self.assertIn(by_principal["macro-1"]["token"], shown)
+        self.assertNotIn(first["token"], shown)
+
+        old_macro = by_principal["macro-1"]["token"]
+        out = StringIO()
+        with mock.patch.object(config, "BASE", base), redirect_stdout(out):
+            self.assertEqual(mcp_auth.main(["rotate", "--principal", "macro-1"]), 0)
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        by_principal = {c["principal"]: c for c in doc["credentials"]}
+        self.assertNotEqual(by_principal["macro-1"]["token"], old_macro)
+        self.assertEqual(by_principal["macro-1"]["seats"], ["macro"])
+        self.assertEqual(by_principal["research-1"]["token"], first["token"])
+
+        out = StringIO()
+        with mock.patch.object(config, "BASE", base), redirect_stdout(out):
+            self.assertEqual(mcp_auth.main(["remove", "--principal", "macro-1"]), 0)
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(doc["principal"], "research-1")
+        self.assertNotIn("credentials", doc)
 
     def test_auth_tool_creates_rotates_and_shows_file(self):
         base = self.dir / "tool-base"
@@ -521,6 +621,47 @@ class WriteTools(_McpEnv):
         self.assertTrue(result["isError"], ghost)
         self.assertEqual(ghost["error"]["code"], "CONTENT_REJECTED")
         self.assertIn("尚未", ghost["error"]["message"])
+
+    def test_second_credential_submits_independent_review_while_author_token_is_blocked(self):
+        self._use_server(McpConfig(credentials=(
+            McpCredential(token=TOKEN, principal="research-1", allowed_seats=("research",)),
+            McpCredential(token=TOKEN2, principal="macro-1", allowed_seats=("macro",)),
+        )))
+        status, _, _ = self._post_raw(
+            {"jsonrpc": "2.0", "id": 1, "method": "ping"}, auth="wrong-token-0123456789")
+        self.assertEqual(status, 401)
+        ref = self._pending_company()
+        before_reviews = tables.read_table("reviews")
+        result, held = self._tool("studio_verify", {
+            "ref_id": ref, "tier": "company", "decision": "hold",
+            "reviewer": "核验人A", "seat": "research",
+        }, auth=TOKEN)
+        self.assertFalse(result["isError"], held)
+        self.assertEqual(tables.read_table("actor_actions")[-1]["actor_id"], "research-1")
+
+        # 作者凭证即便换 reviewer 显示名也被 actor 独立性挡住
+        result, self_review = self._tool("studio_review", {
+            "ref_id": ref, "tier": "company", "scope": "evidence",
+            "verdict": "uphold", "reason": "自复核", "reviewer": "另一个名字",
+            "seat": "research",
+        }, auth=TOKEN)
+        self.assertTrue(result["isError"], self_review)
+        self.assertEqual(self_review["error"]["code"], "CONTENT_REJECTED")
+        self.assertIn("不得是原结论作者", self_review["error"]["message"])
+        self.assertEqual(tables.read_table("reviews"), before_reviews)
+
+        # 独立 actor 凭证 principal=macro-1 可提交 structural 复核
+        result, independent = self._tool("studio_review", {
+            "ref_id": ref, "tier": "company", "scope": "structural",
+            "verdict": "uphold", "reason": "结构自洽", "seat": "macro",
+        }, auth=TOKEN2)
+        self.assertFalse(result["isError"], independent)
+        reviews = tables.read_table("reviews")
+        self.assertEqual(len(reviews), len(before_reviews) + 1)
+        self.assertEqual(reviews[-1]["reviewer"], "macro-1")
+        last = tables.read_table("actor_actions")[-1]
+        self.assertEqual((last["action"], last["actor_id"], last["expert_type"]),
+                         ("review", "macro-1", "macro"))
 
     def test_capture_verify_and_publish_semantics(self):
         source = self.dir / "disclosure.txt"

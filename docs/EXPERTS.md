@@ -51,6 +51,9 @@ M×N 份权限表；`ic/actors.py` 在每次写回时解析运行期指派并校
 - **复核人 ≠ 作者**：`review` 同时比较 `actor_id` 与 `reviewer` 显示标识；任一命中该目标
   任一历史结论作者（新 `actor_actions` 或旧 `evidence_links`/`verify_queue`）就拒绝且不追加。
   独立复核须由不同 actor 凭证提交；无法换 actor 时只能报告分歧，不能盖章。
+  一个 `principal` 只能有一条凭证；需要独立复核 actor 时用
+  `python3 -m tools.mcp_auth add --principal <已指派 actor> --seats <seat>` 单独发 token
+  （`auth.json` 支持单凭证旧格式与 `credentials` 数组多凭证格式），生产者的 token 不共用。
 
 管理命令由架构/运维在目标数据根执行（写入遵循该环境守卫；prod 先 `make backup ENV=prod`）：
 

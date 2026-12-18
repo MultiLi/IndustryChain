@@ -32,7 +32,8 @@ verdict 上写评语：它由有资格的同领域专家兼任，按封闭清单
   `experts/` ∩ 领域职责 `domains/<domain>/responsibilities.json` 校验复核资格。凭证授权与席位资格是两道独立校验。
 - **独立 actor**：MCP 凭证的 `principal` 必须是当前环境 `work/actors.json` 中 active 的 actor，
   且本次复核的 `actor_id` 与 `reviewer` 标识都不得等于该目标任一结论作者。同一凭证/同一 actor
-  不能自核自验；服务端会以 `CONTENT_REJECTED` 拒绝且不写 `reviews`。需要换独立复核人的凭证；
+  不能自核自验；服务端会以 `CONTENT_REJECTED` 拒绝且不写 `reviews`。需要换独立复核人的 actor
+  凭证（不同 Bearer token 绑定的 `principal`，不复用生产者 token，也不只改 `reviewer` 显示名）；
   做不到时如实报告分歧，不绕过或改原结论。复核同样落 `actor_actions`（actor + profile 版本）。
 - `specialty` 的合法取值随当前领域包变化；technical scope 的 `specialty` 必须是非空专长值，优先用
   `studio://schema/enums` 或 `studio_guide` 查，不要硬编码 AI 算力枚举。

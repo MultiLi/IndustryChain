@@ -22,7 +22,6 @@ MCP 另有 Bearer 凭证与席位授权，见 `docs/MCP.md`。
 """
 from __future__ import annotations
 
-import hmac
 import json
 import logging
 import subprocess
@@ -179,8 +178,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(403, {"error": "forbidden_origin",
                                     "message": "Origin 不在允许列表内"})
 
-        auth = self.headers.get("Authorization", "")
-        if not hmac.compare_digest(auth, f"Bearer {cfg.token}"):
+        cred = cfg.authenticate(self.headers.get("Authorization", ""))
+        if cred is None:
             LOG.warning("reject MCP unauthorized request from %s", self.address_string())
             return self._json(
                 401,
@@ -230,7 +229,7 @@ class Handler(SimpleHTTPRequestHandler):
         except (UnicodeDecodeError, json.JSONDecodeError) as e:
             return self._json(400, mcp._rpc_error(None, -32700, f"Parse error: {e}"))
 
-        actor = mcp.Actor(cfg.principal, cfg.allowed_seats)
+        actor = mcp.Actor(cred.principal, cred.allowed_seats)
         if isinstance(payload, list):
             if not payload:
                 return self._json(400, mcp._rpc_error(
@@ -355,8 +354,12 @@ def main() -> int:
         print("MCP: 未配置凭证，/mcp 未启用（设置 IC_MCP_TOKEN / IC_MCP_TOKEN_FILE，"
               "或在当前数据根创建 mcp/auth.json）")
     else:
-        seats_label = ",".join(mcp_cfg.allowed_seats) or "只读"
-        print(f"MCP: http://127.0.0.1:{port}/mcp（主体 {mcp_cfg.principal}；写席位 {seats_label}）")
+        creds = mcp_cfg.all_credentials()
+        if len(creds) == 1:
+            seats_label = ",".join(creds[0].allowed_seats) or "只读"
+            print(f"MCP: http://127.0.0.1:{port}/mcp（主体 {creds[0].principal}；写席位 {seats_label}）")
+        else:
+            print(f"MCP: http://127.0.0.1:{port}/mcp（{len(creds)} 个 actor 凭证；写席位按凭证隔离）")
         print(f"健康检查: http://127.0.0.1:{port}/health")
     if config.ENV == "prod" and not config.prod_write_allowed():
         print("核验写回已禁用（prod 策展数据只读）。写判断请带 IC_ALLOW_PROD_WRITE=1 启动。")

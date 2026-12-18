@@ -266,7 +266,9 @@ python3 -m tools.mcp_auth init --seats technical,research,macro --principal loca
 写工具显式带 `seat`（`technical|research|macro`），服务端先校验 MCP 凭证授予的席位集合，再由
 领域专家/职责矩阵校验字段/行/scope/层归属；读工具任意有效凭证可用（贡献者同时是读者）。
 凭证 `principal` 还必须作为运行期 actor 在 `<环境>/work/actors.json` 中存在 active 指派，且 expert_type、
-domain、specialties[] 与本次动作匹配（专长多选时必须显式 `specialty`）。actor 控制面属于数据根运行期数据，
+domain、specialties[] 与本次动作匹配（专长多选时必须显式 `specialty`）。`mcp/auth.json` 支持
+`credentials` 数组（每个 actor 独立 token/principal/seats），用 `python3 -m tools.mcp_auth add/rotate/remove/list`
+管理；独立复核 actor 使用自己的凭证，不复用生产者 token。actor 控制面属于数据根运行期数据，
 不入 git；由架构/运维用 `python3 -m ic.desk actors set/remove/bootstrap` 管理（prod 写入先备份并显式放行）。
 每次成功写回落 `actor_actions` 记录 actor 与 profile 版本；`review` 强制复核人 actor/reviewer 不等于作者。
 `goals --group-by slice` / `board` 与前端「协作看板」按 `(domain, expert_type, specialty)` 展示目标缺口与质量。
