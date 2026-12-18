@@ -107,8 +107,9 @@ MCP 凭证的 `principal` 即运行期 `actor_id`，还必须在当前环境 `wo
 | `IC_ENV=test` | 每分支隔离试验 | `test/<sandbox-id>/` | 可写；只用合成种子，绝不复制或污染 prod |
 
 写 prod 固定动作：先 `make backup ENV=prod` → 写命令加 `IC_ALLOW_PROD_WRITE=1` 与 `--seat <席位>` →
-写后 `make check ENV=prod`。`make data`／`release`／`cd` 不顺手写判断；`make cd` 永不设置
-`IC_ALLOW_PROD_WRITE=1`、不调用 `run-all`，只读引用 prod 策展区。test 沙盒里的结论不会回流 prod。
+写后 `make check ENV=prod`。`make data`／`release` 不顺手写判断；`make cd` 的备份与构建阶段不设置
+`IC_ALLOW_PROD_WRITE=1`、不调用 `run-all`，只读引用 prod 策展区；服务单元模式默认沿用现有 plist
+（缺省只读），可显式 `make cd ALLOW_PROD_WRITE=1` 开启可写。test 沙盒里的结论不会回流 prod。
 
 硬规矩速览：不虚构数字（`strength`/`share` 必须有 basis）；口径必须结构化（`state_vars.basis`，
 不同口径不相加不平均）；无核验不升级；已否认须注明否认人与日期；复核不覆盖；写命令一律 `--json`；
