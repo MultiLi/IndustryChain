@@ -18,7 +18,7 @@ make preview ENV=prod        # 或 make preview ENV=test
 
 ```bash
 export IC_MCP_TOKEN='<至少16字符的随机令牌>'
-export IC_MCP_SEATS=technical,research,macro   # 可写席位；省略/空 = 只读凭证
+export IC_MCP_SEATS=technical,llm_compute,research,macro   # 可写席位；省略/空 = 只读凭证
 export IC_MCP_PRINCIPAL='local-editor'         # 已认证主体，缺省 mcp-editor
 make preview ENV=test
 ```
@@ -58,7 +58,7 @@ prod 的 launchd 服务无需改 plist 即可自动加载。单凭证沿用旧�
 用仓内小工具管理（自动 `chmod 600`，文件在仓外；`--seats none`/留空 = 只读）：
 
 ```bash
-python3 -m tools.mcp_auth init --seats technical,research,macro --principal local-editor
+python3 -m tools.mcp_auth init --seats technical,llm_compute,research,macro --principal local-editor
 python3 -m tools.mcp_auth add --principal macro-1 --seats macro   # 新增独立复核 actor 凭证，保留既有凭证
 python3 -m tools.mcp_auth list                                    # 只看主体与席位，不打印 token
 python3 -m tools.mcp_auth show [--principal macro-1] [--token]    # 查看元信息；--token 才显示令牌
@@ -194,7 +194,8 @@ agent 通过 MCP 工具工作；人用同一服务的前端阅读/操作。内�
 | `studio_decide` | 候选能力判决（accept 须 capability_id，merge 须 merge_into，split 须 note） |
 | `studio_publish` | 显式重建 PUBLISH_CHAIN 派生与页面导出；不写判断资产；需至少一个内容席位 |
 
-写工具的 `seat` 与开发席位矩阵校验字段/层/scope 不变；`technical` actor 指派多个专长时必须传
+写工具的 `seat` 与开发席位矩阵校验字段/层/scope 不变；技术类 actor（`technical` / `llm_compute` 等
+profile 声明需专长的类型）指派多个专长时必须传
 `specialty`（或批量每项带 `specialty`），`scope=technical` 仍必须显式给出领域专长。所有写工具
 默认自动发布；`--specialty` 对应 JSON 字段 `specialty`，未知专长按参数错误/`INVALID_ARGUMENTS` 拒绝。
 
