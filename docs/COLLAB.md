@@ -102,6 +102,8 @@
 - **隔离 thinking**：不先看原核验人的 `verdict`、`note`、证据摘录或复核理由。`reviewable --seat <席位>` 只返回对象、承重原因、已有 scope 与缺失 scope；开始复核时不要调用 `show <ref_id>` 查看原判断，也不要把 `show` 的输出交给复核上下文。
 - **复核人 ≠ 作者**：`review` 拒绝 actor_id 或 reviewer 显示标识等于该目标任一结论作者的提交；
   独立复核须换一个已认证 actor 凭证（MCP principal）或不同 actor 标识，原结论与 reviewer 字段不改。
+  运行期由架构/运维在数据根 `mcp/auth.json` 为独立复核 actor 单独发放凭证（同一服务支持多个
+  Bearer token/principal；不共用作者 token，也不靠改 `reviewer` 显示名绕过）。
 - 提交 `review` 后才对照原判断，说明维持或质疑的原因。`review` 自动触发派生产物重建，使复核记录与欠账状态可见。
 - `review` 只接受真实存在且已有结论的条目；派生承重候选（单点候选、sole）属于待复核判断，也可先进入复核投影。
 

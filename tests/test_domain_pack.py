@@ -73,6 +73,21 @@ class DefaultPackIsExecutableConfig(unittest.TestCase):
                 config.DOMAIN_DIR = orig
         self.assertNotEqual(before, after)
 
+    def test_evidence_grade_labels_match_data_doc(self):
+        """DATA.md 的证据等级表是口径真源；framework 展示标签不得与其漂移。"""
+        import re
+
+        doc = (ROOT / "docs" / "DATA.md").read_text(encoding="utf-8")
+        section = doc.split("### 证据等级", 1)[1].split("\n### ", 1)[0]
+        rows = {}
+        for line in section.splitlines():
+            m = re.match(r"^\|\s*([A-E])\s*\|\s*(.+?)\s*\|\s*$", line)
+            if m:
+                rows[m.group(1)] = m.group(2)
+        self.assertEqual(set(rows), {"A", "B", "C", "D", "E"})
+        expected = {grade: f"{grade} 级 · {desc}" for grade, desc in rows.items()}
+        self.assertEqual(tables.framework()["enum_labels"]["evidence"], expected)
+
     def test_priority_helper_consumes_pack_weights(self):
         """_priority 只从传入的领域包口径取权重；换权重结果立即变化。"""
         from ic.capabilities import verify_queue as vq

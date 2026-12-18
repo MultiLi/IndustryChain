@@ -6,18 +6,21 @@ MCP 是工作台服务端（`ic.serve`）的一个交界面，与前端同级；
 - 协议：`initialize` / `ping` / `tools/*` / `resources/*`，JSON-RPC 2.0。
 - 工具契约：`tools/list` 是唯一工具清单，严格 inputSchema，未知参数拒绝。
 - 应用调用：读/写工具全部转交 `ic.studio.StudioService`，业务规则仍在 `ic/content.py`。
-- 凭证配置：`McpConfig.load()` 从环境变量或数据根 `mcp/auth.json` 读取令牌、主体与席位。
+- 凭证配置：`McpConfig.load()` 从环境变量或数据根 `mcp/auth.json` 读取令牌、主体与席位；
+  支持多凭证 `credentials` 数组，使不同 actor（如独立复核人）各自持有独立 Bearer 凭证。
 
 凭证明细：
 - `IC_MCP_TOKEN`（或 `IC_MCP_TOKEN_FILE`）直接提供令牌；`IC_MCP_SEATS` 指定允许的
   写席位（`technical,research,macro` / `all`；留空=只读）。`IC_MCP_PRINCIPAL` 是已认证主体。
 - 无环境变量时读取 `<IC_DATA_ROOT>/<env>/mcp/auth.json`：
-  `{"token": "...", "principal": "...", "seats": ["technical", "research"]}`。
+  单凭证 `{"token": "...", "principal": "...", "seats": ["technical", "research"]}`，
+  或多凭证 `{"credentials": [{"token": "...", "principal": "...", "seats": [...]}, ...]}`。
   凭证文件不在代码仓内，建议 `chmod 600`；该数据根/环境未配置时 `/mcp` 返回 503，
   前端与其他服务照常工作。
 """
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import os
@@ -57,12 +60,93 @@ class McpConfigError(Exception):
 
 
 @dataclass(frozen=True)
-class McpConfig:
+class McpCredential:
+    """一条 MCP Bearer 凭证：令牌绑定一个已认证主体与可写席位上限。"""
+
     token: str
+    principal: str = "mcp-editor"
+    allowed_seats: tuple[str, ...] = ()
+
+
+def _validate_principal(principal: str, source: str) -> str:
+    p = str(principal or "").strip()
+    if not p:
+        raise McpConfigError(f"{source} 的 principal 不能为空")
+    if len(p) > 120 or any(ord(c) < 32 for c in p):
+        raise McpConfigError(f"{source} 的 MCP principal 必须是 1-120 字符的可见文本")
+    return p
+
+
+def _check_unique_credentials(creds: tuple[McpCredential, ...] | list[McpCredential],
+                              source: str) -> None:
+    seen_tokens: set[str] = set()
+    seen_principals: set[str] = set()
+    for cred in creds:
+        if cred.token in seen_tokens:
+            raise McpConfigError(f"{source} 含重复令牌（每条凭证必须有独立 token）")
+        if cred.principal in seen_principals:
+            raise McpConfigError(
+                f"{source} 含重复 principal {cred.principal!r}（一个 actor 只保留一条凭证，轮换请替换）"
+            )
+        seen_tokens.add(cred.token)
+        seen_principals.add(cred.principal)
+
+
+def parse_auth_payload(raw: Any, source: str) -> tuple[McpCredential, ...]:
+    """解析 MCP 凭证文件：兼容单凭证旧格式与多凭证 credentials 数组。"""
+    if not isinstance(raw, dict):
+        raise McpConfigError(f"{source} 顶层必须是对象")
+    if "credentials" in raw:
+        mixed = sorted(set(raw) & {"token", "principal", "seats"})
+        unknown = sorted(set(raw) - {"credentials", "token", "principal", "seats"})
+        if mixed:
+            raise McpConfigError(
+                f"{source} 不能同时使用 credentials 与单凭证字段 {mixed}"
+            )
+        if unknown:
+            raise McpConfigError(f"{source} 含未知字段：{unknown}")
+        items = raw.get("credentials")
+        if not isinstance(items, list) or not items:
+            raise McpConfigError(f"{source} 的 credentials 必须是非空数组")
+        creds: list[McpCredential] = []
+        for i, item in enumerate(items):
+            where = f"{source} credentials[{i}]"
+            if not isinstance(item, dict):
+                raise McpConfigError(f"{where} 必须是对象")
+            extra = sorted(set(item) - {"token", "principal", "seats"})
+            if extra:
+                raise McpConfigError(f"{where} 含未知字段：{extra}")
+            token = McpConfig._validate_token(str(item.get("token") or ""), where)
+            if not str(item.get("principal") or "").strip():
+                raise McpConfigError(f"{where} 缺少 principal（已认证主体不得留空）")
+            principal = _validate_principal(str(item.get("principal") or ""), where)
+            allowed = McpConfig.parse_seat_list(item.get("seats"), where)
+            creds.append(McpCredential(
+                token=token, principal=principal, allowed_seats=allowed,
+            ))
+        _check_unique_credentials(creds, source)
+        return tuple(creds)
+
+    unknown_keys = sorted(set(raw) - {"token", "principal", "seats"})
+    if unknown_keys:
+        raise McpConfigError(f"{source} 含未知字段：{unknown_keys}")
+    token = McpConfig._validate_token(str(raw.get("token") or ""), source)
+    principal = _validate_principal(
+        str(raw.get("principal") or "").strip() or "mcp-editor", source
+    )
+    allowed = McpConfig.parse_seat_list(raw.get("seats"), source)
+    return (McpCredential(token=token, principal=principal, allowed_seats=allowed),)
+
+
+@dataclass(frozen=True)
+class McpConfig:
+    # 单凭证字段保留给环境变量入口与既有调用；多凭证时用 credentials。
+    token: str = ""
     allowed_seats: tuple[str, ...] = ()
     principal: str = "mcp-editor"
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES
     allowed_origins: tuple[str, ...] | None = None
+    credentials: tuple[McpCredential, ...] = ()
 
     @staticmethod
     def _validate_token(token: str, source: str) -> str:
@@ -101,16 +185,35 @@ class McpConfig:
             )
         return allowed
 
+    def all_credentials(self) -> tuple[McpCredential, ...]:
+        if self.credentials:
+            return self.credentials
+        if self.token:
+            return (McpCredential(
+                token=self.token, principal=self.principal, allowed_seats=self.allowed_seats,
+            ),)
+        return ()
+
+    def authenticate(self, authorization: str) -> McpCredential | None:
+        """按 Authorization 头匹配一条凭证；返回凭证绑定的 principal/seats。"""
+        for cred in self.all_credentials():
+            if hmac.compare_digest(authorization, f"Bearer {cred.token}"):
+                return cred
+        return None
+
     @classmethod
     def load(cls) -> McpConfig | None:
         """加载 MCP 凭证；未配置返回 None（服务端禁用 /mcp，返回 503）。
 
-        环境变量优先：`IC_MCP_TOKEN` 或 `IC_MCP_TOKEN_FILE`；否则读数据根的
-        `mcp/auth.json`。配置存在但非法时抛 McpConfigError（fail-closed）。
+        环境变量优先：`IC_MCP_TOKEN` 或 `IC_MCP_TOKEN_FILE`（单凭证）；
+        否则读数据根的 `mcp/auth.json`（单凭证旧格式或 credentials 数组）。
+        配置存在但非法时抛 McpConfigError（fail-closed）。
         """
         env_token = os.environ.get("IC_MCP_TOKEN", "").strip()
         env_token_file = os.environ.get("IC_MCP_TOKEN_FILE", "").strip()
         auth_path = config.BASE / AUTH_FILE_REL[0] / AUTH_FILE_REL[1]
+        single_entry: McpCredential | None = None
+        multi_credentials: tuple[McpCredential, ...] = ()
         if env_token or env_token_file:
             source = "IC_MCP_TOKEN" if env_token else "IC_MCP_TOKEN_FILE"
             if env_token:
@@ -120,36 +223,34 @@ class McpConfig:
                     token = store.read_text(Path(env_token_file).expanduser()).strip()
                 except OSError as e:
                     raise McpConfigError(f"无法读取 IC_MCP_TOKEN_FILE：{e}") from e
-            principal = os.environ.get("IC_MCP_PRINCIPAL", "").strip() or "mcp-editor"
+            principal = _validate_principal(
+                os.environ.get("IC_MCP_PRINCIPAL", "").strip() or "mcp-editor", source
+            )
             allowed = cls.parse_seat_list(os.environ.get("IC_MCP_SEATS", ""), "IC_MCP_SEATS")
+            single_entry = McpCredential(
+                token=cls._validate_token(token, source),
+                principal=principal,
+                allowed_seats=allowed,
+            )
         elif auth_path.is_file():
             source = str(auth_path)
             try:
                 raw = store.read_json(auth_path)
             except (OSError, ValueError) as e:
                 raise McpConfigError(f"无法解析 MCP 凭证文件 {auth_path}：{e}") from e
-            if not isinstance(raw, dict):
-                raise McpConfigError(f"MCP 凭证文件 {auth_path} 顶层必须是对象")
-            unknown_keys = sorted(set(raw) - {"token", "principal", "seats"})
-            if unknown_keys:
-                raise McpConfigError(
-                    f"MCP 凭证文件 {auth_path} 含未知字段：{unknown_keys}"
-                )
-            token = str(raw.get("token") or "")
-            principal = str(raw.get("principal") or "").strip() or "mcp-editor"
-            allowed = cls.parse_seat_list(raw.get("seats"), "mcp/auth.json")
+            creds = parse_auth_payload(raw, f"MCP 凭证文件 {auth_path}")
             try:
                 mode_bits = auth_path.stat().st_mode & 0o077
             except OSError:
                 mode_bits = 0
             if mode_bits:
                 LOG.warning("MCP 凭证文件 %s 权限过宽（建议 chmod 600）", auth_path)
+            if len(creds) == 1:
+                single_entry = creds[0]
+            else:
+                multi_credentials = creds
         else:
             return None
-
-        token = cls._validate_token(token, source)
-        if len(principal) > 120 or any(ord(c) < 32 for c in principal):
-            raise McpConfigError("MCP principal 必须是 1-120 字符的可见文本")
 
         origin_env = os.environ.get("IC_MCP_ALLOWED_ORIGINS", "").strip()
         origins: tuple[str, ...] | None = None
@@ -167,9 +268,13 @@ class McpConfig:
                 ) from e
             if max_body < 1024:
                 raise McpConfigError("IC_MCP_MAX_BODY_BYTES 至少 1024")
-        return cls(token=token, allowed_seats=allowed, principal=principal,
-                   max_body_bytes=max_body, allowed_origins=origins)
-
+        if multi_credentials:
+            return cls(credentials=multi_credentials, max_body_bytes=max_body,
+                       allowed_origins=origins)
+        assert single_entry is not None
+        return cls(token=single_entry.token, allowed_seats=single_entry.allowed_seats,
+                   principal=single_entry.principal, max_body_bytes=max_body,
+                   allowed_origins=origins)
 
 # ------------------------------------------------------------------ JSON-RPC / MCP
 
@@ -1044,6 +1149,7 @@ def health_payload(cfg: McpConfig | None,
     if cfg is not None:
         out["mcp"].update({
             "max_body_bytes": cfg.max_body_bytes,
+            "credentials": len(cfg.all_credentials()),
             "tools": len(tool_definitions()),
             "resources": len(_resource_definitions()),
         })
