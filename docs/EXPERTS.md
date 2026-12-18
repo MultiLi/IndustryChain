@@ -23,12 +23,10 @@ M×N 份权限表；`ic/actors.py` 在每次写回时解析运行期指派并校
 {
   "version": 1,
   "domain": "ai-compute",
-  "experts_registry_version": 2,
+  "experts_registry_version": 1,
   "assignments": [
     {"actor_id": "tech-1", "expert_type": "technical", "domain": "ai-compute",
      "specialties": ["equipment", "material"], "active": true},
-    {"actor_id": "llm-1", "expert_type": "llm_compute", "domain": "ai-compute",
-     "specialties": ["model", "cloud"], "active": true},
     {"actor_id": "research-1", "expert_type": "research", "domain": "ai-compute",
      "specialties": [], "active": true},
     {"actor_id": "macro-1", "expert_type": "macro", "domain": "ai-compute",
@@ -40,8 +38,7 @@ M×N 份权限表；`ic/actors.py` 在每次写回时解析运行期指派并校
 - `version` 是控制面格式版本；`domain` 与 `experts_registry_version` 显式钉住当前领域包与
   全局注册表版本，不匹配时 fail-closed 要求显式升级，不静默沿用旧指派。
 - `(actor_id, expert_type, domain)` 唯一；`actor_id` 只允许小写字母/数字/下划线/点/连字符。
-  技术类专家（`technical`、`llm_compute` 等 profile 声明 `review_scopes_requiring_specialty` 的类型）
-  必须至少一个领域 `specialties`，`research`／`macro` 可空；所有专长都必须属于当前领域包。
+  `technical` 指派必须至少一个领域 `specialties`，其他类型可空；所有专长都必须属于当前领域包。
 - **MCP 入口**：已认证凭证的 `principal` 就是 `actor_id`；凭证 `seats` 是席位上限，服务端写工具
   再按 actor 指派的 `expert_type/domain/specialties` 校验（`ic/studio.py` → `ic/content.py`）。
 - **CLI/前端本地入口**：无认证，`--actor`/`IC_ACTOR` 或表单里的 actor 是显式自报标识；同样必须
@@ -63,7 +60,6 @@ M×N 份权限表；`ic/actors.py` 在每次写回时解析运行期指派并校
 ```bash
 python3 -m ic.desk actors list --json
 python3 -m ic.desk actors set tech-1 --expert technical --specialty equipment --specialty memory --json
-python3 -m ic.desk actors set llm-1 --expert llm_compute --specialty model --json
 python3 -m ic.desk actors set tech-1 --expert technical --specialty equipment --inactive --json
 python3 -m ic.desk actors set research-1 --expert research --json
 python3 -m ic.desk actors remove research-1 --expert research --json
@@ -83,10 +79,7 @@ experts/                         # 全局，领域无关
 │   ├── profile.toml             # 方法、动作、复核资格、competencies
 │   └── playbook.md              # 通用方法（领域战术不写这里）
 ├── research/{profile.toml,playbook.md}
-├── macro/{profile.toml,playbook.md}
-└── llm_compute/                 # 大模型+算力专家（技术类，按专长授权）
-    ├── profile.toml             # 算法演进、负载映射、芯片/数据中心依赖、预测与核验 competency
-    └── playbook.md              # 通用方法（领域战术在 domains/<domain>/playbooks/llm_compute.md）
+└── macro/{profile.toml,playbook.md}
 
 domains/ai-compute/
 ├── responsibilities.json        # 只引用专家 id 与 competency id
@@ -112,7 +105,7 @@ domains/ai-compute/
 ```json
 {
   "version": 1,
-  "experts_registry_version": 2,
+  "experts_registry_version": 1,
   "specialties": ["equipment", "material", "foundry", "..."],
   "table_owners": {
     "capabilities": {"technical": "tech.capability_definition"},
@@ -172,16 +165,18 @@ domains/ai-compute/
 | `technical` | true | capture、decide_candidate | evidence、technical | technical |
 | `research` | true | capture | evidence | — |
 | `macro` | false | — | structural | — |
-| `llm_compute` | true | capture、decide_candidate | evidence、technical | technical |
 
 ## 命名：领域、专长、专家类型
 
 - **领域（domain）**：顶层知识世界，由 `IC_DOMAIN` 选择领域包（如 `ai-compute`）。
 - **专长（specialty）**：领域内部的子方向，来自本领域 `responsibilities.json.specialties`
-  （如 `memory`、`foundry`、`equipment`）。`technical` 复核必须声明专长。
+  （如 `memory`、`foundry`、`equipment`、`llm_compute`）。`technical` 复核必须声明专长。
+  `llm_compute`（大模型+算力专家）就是 `technical` 席位下的一种常规领域专长，不是新的全局
+  专家类型：指派为 `--expert technical --specialty llm_compute`，沿用 `technical` profile 的
+  权限/competency/playbook，领域战术补充在 `domains/ai-compute/playbooks/technical.md`。
   CLI 新参数 `--specialty`；`--domain` 保留为兼容别名。`reviews.reviewer_domain` 是历史存储列名，
   语义就是 specialty，为避免破坏策展数据不改列名。
-- **专家类型（expert type）**：全局方法角色（`technical` / `research` / `macro` / `llm_compute`），
+- **专家类型（expert type）**：全局方法角色（`technical` / `research` / `macro`），
   由 MCP 工具 `seat` / CLI `--seat`（或 `IC_SEAT`）声明，并须与运行期 actor 指派一致。
 
 ## M:N 的维护规则
@@ -191,8 +186,6 @@ domains/ai-compute/
 2. **新增专家类型**：在 `experts/` 新建 `<type>/profile.toml` + `playbook.md`，登记到
    `experts/registry.toml` 的 `order`，升 `version` 并同步各领域包的 `experts_registry_version`
    （以及新类型要参与的职责规则）。已有领域未引用它前，其权限不变。
-   该类型是否按领域 `specialty` 授权由 profile 的 `review_scopes_requiring_specialty` 派生
-   （`technical`、`llm_compute` 均要求专长；`research`／`macro` 可空），不需要在代码里维护第二份名单。
 3. **改领域归属**：只改该领域 `responsibilities.json`，不改专家 profile；若需要新的 competency，
    先给对应专家类型在全局 profile 里补充 competency（方法级能力，不带领域事实）。
 4. **人员/agent 调度**：用 `ic.desk actors set/remove` 维护数据根内
@@ -225,11 +218,6 @@ domains/ai-compute/
   （写入判断表/影响核心结论），且 `technical`/`research` 的 competency 无法无越权容纳时启用。
 - `policy`：当出口管制、补贴、法规等政策约束成为独立的结构判断槽位，并需要独立来源等级与
   复核尺度时启用。
-
-当前已注册版本为 `version = 2`（新增技术类专家 `llm_compute`「大模型+算力专家」，见 `experts/llm_compute/`）。
-其领域归属只在 `domains/ai-compute/responsibilities.json`：拥有 `layer=model` 的能力定义、
-与 `technical` 共写 `capability_edges` 以及 `tier_basis=capability|state` 的预测/假设，
-并与 `technical` 共担 `capability` 层核验；不改 `technical` 既有的硬件层能力、缓冲参数与状态观测归属。
 
 启用时在 `experts/` 新建 `<type>/profile.toml` + `playbook.md`、登记 `registry.toml` 并升版本，
 同步各领域 `responsibilities.json.experts_registry_version` 与职责矩阵；未注册前不在

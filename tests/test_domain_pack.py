@@ -310,8 +310,7 @@ class SecondDomainPackRunsWithoutCodeChanges(unittest.TestCase):
         self.assertIn("backlog", serialized)
         self.assertIn("biotech", serialized)
         # 职责只引用全局专家注册表；agent 清单应能直接看到专家类型与其 competency/profile 版本
-        self.assertEqual(data["expert_registry"]["order"],
-                         ["technical", "research", "macro", "llm_compute"])
+        self.assertEqual(data["expert_registry"]["order"], ["technical", "research", "macro"])
         self.assertIn("tech.capability_definition",
                       {c["id"] for c in data["expert_registry"]["profiles"]["technical"]["competencies"]})
         self.assertEqual(data["specialties"], ["biotech", "api", "cmo", "fill_finish", "clinical"])

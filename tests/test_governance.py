@@ -323,18 +323,8 @@ class JudgmentProjection(_TempEnv):
         with self.assertRaises(seats.SeatError):
             seats.ensure_review("technical", "technical", specialty="")
         seats.ensure_review("technical", "technical", specialty="memory")
-        seats.ensure_review("technical", "llm_compute", specialty="model")
         seats.ensure_review("evidence", "research")
         seats.ensure_review("evidence", "technical")
-        seats.ensure_review("evidence", "llm_compute")
-        llm_tasks = judgment.for_reviewable(proj, "llm_compute")
-        self.assertTrue(llm_tasks)
-        for t in llm_tasks:
-            self.assertNotIn("decision", t)
-            self.assertNotIn("evidence_excerpt", t)
-            self.assertNotIn("verifier", t)
-            # 非宏观席位不应接到只剩 structural 缺口的承重任务
-            self.assertNotEqual(t["missing_scopes"], ["structural"])
 
 
 class SeatMatrixContract(unittest.TestCase):
@@ -343,8 +333,7 @@ class SeatMatrixContract(unittest.TestCase):
     def test_matrix_covers_all_writable_tables_and_all_seats(self):
         self.assertEqual(seats.validation_errors(), [])
         m = seats.matrix()
-        self.assertEqual(set(m["seats"]),
-                         {"technical", "research", "macro", "llm_compute"})
+        self.assertEqual(set(m["seats"]), {"technical", "research", "macro"})
         writable = (set(content.EDITABLE_FIELDS) | set(content.APPENDABLE_TABLES)
                     | set(content.STRUCTURAL_ADDS) | set(content.AMENDABLE_TABLES))
         self.assertTrue(writable <= set(m["table_owners"]),
@@ -354,8 +343,7 @@ class SeatMatrixContract(unittest.TestCase):
             self.assertTrue(set(owners) <= set(m["seats"]))
         for owners in m["actions"]["review_scopes"].values():
             self.assertTrue(set(owners) <= set(m["seats"]))
-        self.assertEqual(m["public_field_owners"],
-                         ["technical", "research", "llm_compute"])
+        self.assertEqual(m["public_field_owners"], ["technical", "research"])
         self.assertNotIn("macro", m["actions"]["review_scopes"]["evidence"])
         self.assertEqual(m["actions"]["review_scopes"]["structural"], ["macro"])
 

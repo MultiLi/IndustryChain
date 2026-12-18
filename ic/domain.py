@@ -219,7 +219,7 @@ def sources_for(expert_type: str, specialty: str = "") -> list[dict]:
     for s in sources():
         if expert_type not in s["expert_types"]:
             continue
-        if (experts.requires_specialty(expert_type) and specialty
+        if (expert_type == "technical" and specialty
                 and s["specialties"] and specialty not in s["specialties"]):
             continue
         out.append(s)

@@ -11,7 +11,7 @@ MCP 是工作台服务端（`ic.serve`）的一个交界面，与前端同级；
 
 凭证明细：
 - `IC_MCP_TOKEN`（或 `IC_MCP_TOKEN_FILE`）直接提供令牌；`IC_MCP_SEATS` 指定允许的
-  写席位（`technical,llm_compute,research,macro` / `all`；留空=只读）。`IC_MCP_PRINCIPAL` 是已认证主体。
+  写席位（`technical,research,macro` / `all`；留空=只读）。`IC_MCP_PRINCIPAL` 是已认证主体。
 - 无环境变量时读取 `<IC_DATA_ROOT>/<env>/mcp/auth.json`：
   单凭证 `{"token": "...", "principal": "...", "seats": ["technical", "research"]}`，
   或多凭证 `{"credentials": [{"token": "...", "principal": "...", "seats": [...]}, ...]}`。
@@ -49,8 +49,7 @@ AUTH_FILE_REL = ("mcp", "auth.json")
 INSTRUCTIONS = (
     "IndustryChain Studio 内容工作台（外部 MCP 服务）。先 tools/list 发现工具，"
     "再用 tools/call 调用。所有读工具需有效 Bearer 凭证；写工具还要求凭证被授予对应 "
-    "seat 参数（技术=technical / 大模型+算力=llm_compute / 行研=research / 宏观=macro）。"
-    "写回成功后默认自动发布，"
+    "seat 参数（技术=technical / 行研=research / 宏观=macro）。写回成功后默认自动发布，"
     "返回 published 与 publish_error 分离；批量逐条独立成败。复核前先 reviewable，"
     "不要用 show 查看原结论；复核只用 review 追加意见，禁止用 verify 覆盖他人结论。"
 )
@@ -406,7 +405,7 @@ def tool_definitions() -> list[dict]:
             _schema({
                 "seat": _s("all 或某个内容席位", enum=["all", *seat_enum],
                            default="all"),
-                "specialty": _s("可选：领域专长切片（技术类专家专长，须属于领域 specialties）",
+                "specialty": _s("可选：领域专长切片（technical 专长，须属于领域 specialties）",
                                 default=""),
             }),
             read_only=True, idempotent=True,
@@ -437,7 +436,7 @@ def tool_definitions() -> list[dict]:
             "返回某内容席位的盲态复核任务：只含对象、承重原因、已有/缺失 scope；"
             "不返回原 verdict/note/摘录/复核理由。复核提交前不要让该上下文查看原判断。",
             _schema({
-                "seat": _seat_prop("复核席位（必填）：technical / llm_compute / research / macro"),
+                "seat": _seat_prop("复核席位（必填）：technical / research / macro"),
                 "limit": _i("返回条数上限（默认 5）", minimum=1, maximum=100, default=5),
             }, required=["seat"]),
             read_only=True, idempotent=True,
@@ -507,12 +506,12 @@ def tool_definitions() -> list[dict]:
         ),
         _tool(
             "studio_capture", "捕获原文原件",
-            "把 URL 抓取或本地文件原样保存到 raw/，返回 raw_id。凭证需含 technical、"
-            "llm_compute 或 research 席位；同一内容重复捕获幂等、不覆盖首次凭证。默认自动发布；"
+            "把 URL 抓取或本地文件原样保存到 raw/，返回 raw_id。凭证需含 technical 或 "
+            "research 席位；同一内容重复捕获幂等、不覆盖首次凭证。默认自动发布；"
             "抓取 URL 会访问外部网络（可以传 http/https 或本地文件路径）。",
             _schema({
                 "target": _s("http/https URL，或本地文件路径（由服务主机读取）"),
-                "seat": _seat_prop("执行捕获的内容席位（technical / llm_compute / research；macro 不可）"),
+                "seat": _seat_prop("执行捕获的内容席位（technical / research；macro 不可）"),
                 "specialty": _s("技术侧动作可选的专长（actor 指派多个专长时必填）", default=""),
                 "publish": _b("写后是否自动重建派生产物（默认 true）", default=True),
             }, required=["target", "seat"]),
@@ -559,7 +558,7 @@ def tool_definitions() -> list[dict]:
         _tool(
             "studio_review", "追加复核意见",
             "对已有结论追加 scope 复核（append-only，永不覆盖原结论）。scope 资格："
-            "evidence=技术/行研/大模型+算力，technical=技术类专家且须 specialty，structural=仅宏观。"
+            "evidence=技术/行研，technical=仅技术且须 specialty，structural=仅宏观。"
             "写前先取 reviewable 做盲态独立取证，不要调用 show 看原 verdict/note/摘录。",
             _schema({
                 "ref_id": _s("被复核记录 id"),
@@ -661,7 +660,7 @@ def tool_definitions() -> list[dict]:
                 "merge_into": _s("merge 时并入的能力 id（必填）", default=""),
                 "spec": _s("可选规格补充", default=""),
                 "note": _s("判决理由/拆分说明", default=""),
-                "seat": _seat_prop("执行判决的内容席位（technical / llm_compute）"),
+                "seat": _seat_prop("执行判决的内容席位（technical）"),
                 "specialty": _s("专长（actor 指派多个专长时必填）", default=""),
                 "publish": _b("写后是否自动发布（默认 true）", default=True),
             }, required=["cand_id", "decision", "seat"]),

@@ -190,14 +190,3 @@ def fingerprint() -> str:
             h.update(b"<missing>")
         h.update(b"\0")
     return h.hexdigest()[:16]
-
-
-def requires_specialty(expert_type: str) -> bool:
-    """该专家类型是否按领域专长（specialty）授权、切片与复核必填。
-
-    由 profile 的 review_scopes_requiring_specialty 声明派生，不维护第二份名单：
-    `technical` / `llm_compute` 等技术类专家没有专长就不能上岗或做 technical 复核；
-    `research` / `macro` 可全域工作，专长可空。
-    """
-    profile = load()["profiles"].get(str(expert_type or "").strip())
-    return bool(profile and profile["review_scopes_requiring_specialty"])

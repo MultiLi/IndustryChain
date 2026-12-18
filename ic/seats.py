@@ -48,10 +48,6 @@ def _compile(reg: dict, resp: dict) -> dict:
         "seats": seats,
         "expert_order": list(order),
         "expert_registry_version": reg["version"],
-        "requires_specialty": {
-            eid: bool(profiles[eid]["review_scopes_requiring_specialty"])
-            for eid in order
-        },
         "responsibility_version": resp["version"],
         "specialties": list(resp["specialties"]),
         "table_owners": table_owners,
@@ -95,17 +91,6 @@ def expert_profiles() -> dict:
 def specialties() -> list[str]:
     """本领域认可的复核专长（specialty）列表，来自 responsibilities.json。"""
     return list(matrix()["specialties"])
-
-
-def requires_specialty(expert_type: str) -> bool:
-    """该专家类型是否必须有领域专长（来自全局 profile 派生，不另列名单）。"""
-    return bool(matrix().get("requires_specialty", {}).get(str(expert_type or "").strip(), False))
-
-
-def specialty_expert_types() -> tuple[str, ...]:
-    """按专家顺序返回按 specialty 授权与切片的专家类型（technical / llm_compute …）。"""
-    req = matrix().get("requires_specialty", {})
-    return tuple(et for et in matrix()["expert_order"] if req.get(et))
 
 
 def content_seats() -> tuple[str, ...]:

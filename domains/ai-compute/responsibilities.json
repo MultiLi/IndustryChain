@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "experts_registry_version": 2,
+  "experts_registry_version": 1,
   "specialties": [
     "equipment",
     "material",
@@ -15,7 +15,8 @@
     "thermal_power",
     "cloud",
     "model",
-    "utility"
+    "utility",
+    "llm_compute"
   ],
   "table_owners": {
     "nodes": {
@@ -34,8 +35,7 @@
       "technical": "tech.capability_definition"
     },
     "capability_edges": {
-      "technical": "tech.dependency_relation",
-      "llm_compute": "llm_compute.dependency_relation"
+      "technical": "tech.dependency_relation"
     },
     "capability_holders": {
       "research": "research.holder_share"
@@ -62,8 +62,7 @@
   ],
   "public_field_owners": {
     "technical": "tech.public_annotation",
-    "research": "research.public_annotation",
-    "llm_compute": "llm_compute.public_annotation"
+    "research": "research.public_annotation"
   },
   "field_overrides": {
     "edges.subst_level": {
@@ -77,53 +76,6 @@
     }
   },
   "conditional": {
-    "capabilities": {
-      "column": "layer",
-      "owners": {
-        "equipment": {
-          "technical": "tech.capability_definition"
-        },
-        "material": {
-          "technical": "tech.capability_definition"
-        },
-        "substrate": {
-          "technical": "tech.capability_definition"
-        },
-        "foundry": {
-          "technical": "tech.capability_definition"
-        },
-        "osat": {
-          "technical": "tech.capability_definition"
-        },
-        "memory": {
-          "technical": "tech.capability_definition"
-        },
-        "design": {
-          "technical": "tech.capability_definition"
-        },
-        "eda_ip": {
-          "technical": "tech.capability_definition"
-        },
-        "interconnect": {
-          "technical": "tech.capability_definition"
-        },
-        "system": {
-          "technical": "tech.capability_definition"
-        },
-        "thermal_power": {
-          "technical": "tech.capability_definition"
-        },
-        "cloud": {
-          "technical": "tech.capability_definition"
-        },
-        "model": {
-          "llm_compute": "llm_compute.capability_definition"
-        },
-        "utility": {
-          "technical": "tech.capability_definition"
-        }
-      }
-    },
     "state_vars": {
       "column": "var",
       "owners": {
@@ -158,8 +110,7 @@
       "column": "tier_basis",
       "owners": {
         "capability": {
-          "technical": "tech.forecast_assumption",
-          "llm_compute": "llm_compute.forecast_assumption"
+          "technical": "tech.forecast_assumption"
         },
         "holder": {
           "research": "research.forecast_assumption"
@@ -169,7 +120,6 @@
         },
         "state": {
           "technical": "tech.forecast_assumption",
-          "llm_compute": "llm_compute.forecast_assumption",
           "research": "research.forecast_assumption"
         }
       }
@@ -178,8 +128,7 @@
       "column": "tier",
       "owners": {
         "capability": {
-          "technical": "tech.forecast_assumption",
-          "llm_compute": "llm_compute.forecast_assumption"
+          "technical": "tech.forecast_assumption"
         },
         "holder": {
           "research": "research.forecast_assumption"
@@ -189,7 +138,6 @@
         },
         "state": {
           "technical": "tech.forecast_assumption",
-          "llm_compute": "llm_compute.forecast_assumption",
           "research": "research.forecast_assumption"
         }
       }
@@ -198,8 +146,7 @@
   "actions": {
     "verify": {
       "capability": {
-        "technical": "tech.verify_capability",
-        "llm_compute": "llm_compute.verify_capability"
+        "technical": "tech.verify_capability"
       },
       "holder": {
         "research": "research.verify_holder_company"

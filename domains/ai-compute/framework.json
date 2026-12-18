@@ -116,7 +116,7 @@
       "foundry": "process", "osat": "packaging", "memory": "process",
       "design": "ip", "eda_ip": "ip", "interconnect": "interconnect",
       "system": "capacity", "thermal_power": "power", "utility": "power",
-      "cloud": "capacity", "model": "capacity"
+      "cloud": "capacity", "model": "capacity", "llm_compute": "capacity"
     }
   },
 
@@ -187,7 +187,8 @@
       "equipment": "设备", "material": "材料", "substrate": "基板", "eda_ip": "EDA/IP",
       "utility": "电力", "foundry": "代工", "osat": "封测", "memory": "存储",
       "design": "设计", "interconnect": "互联", "system": "整机",
-      "thermal_power": "散热配电", "cloud": "云", "model": "模型"
+      "thermal_power": "散热配电", "cloud": "云", "model": "模型",
+      "llm_compute": "大模型+算力"
     },
     "edge_type": {
       "tech": "技术", "supply": "供给", "infra": "基建", "capital": "资本", "compat": "适配"
