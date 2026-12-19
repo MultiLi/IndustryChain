@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { detectLocal, loadDataset } from './data'
+import { loadDataset } from './data'
 import { buildAdj, buildReverse } from './graph'
+import {
+  detectBackend, loadIdentity, readToken, seatName, writableSeats, writeToken,
+} from './studio'
+import type { Identity } from './studio'
 import { nonFlowTypes } from './types'
 import type { Area, Dataset } from './types'
 import Overview from './views/Overview'
@@ -163,6 +167,13 @@ export default function App() {
   const [data, setData] = useState<Dataset | null>(null)
   const [error, setError] = useState<string>('')
   const [local, setLocal] = useState(false)
+  const [mcpEnabled, setMcpEnabled] = useState(false)
+  const [identity, setIdentity] = useState<Identity | null>(null)
+  const [credOpen, setCredOpen] = useState(false)
+  const [tokenDraft, setTokenDraft] = useState('')
+  const [credBusy, setCredBusy] = useState(false)
+  const [credError, setCredError] = useState('')
+  const [hasStoredToken, setHasStoredToken] = useState(false)
   const [area, setArea] = useState<Area>('overview')
   const [rawSelected, setRawSelected] = useState('')
   const [learnCapability, setLearnCapability] = useState('')
@@ -184,10 +195,78 @@ export default function App() {
     }
   }
 
+  const refreshIdentity = async (): Promise<boolean> => {
+    if (!readToken()) {
+      setIdentity(null)
+      setHasStoredToken(false)
+      return false
+    }
+    setHasStoredToken(true)
+    setCredBusy(true)
+    const res = await loadIdentity()
+    setCredBusy(false)
+    if (res.ok && res.identity) {
+      setIdentity(res.identity)
+      setCredError('')
+      return true
+    }
+    setIdentity(null)
+    setCredError(res.error || '凭证校验失败')
+    return false
+  }
+
   useEffect(() => {
     void reload()
-    void detectLocal().then(setLocal)
+    void detectBackend().then((b) => {
+      setLocal(b.local)
+      setMcpEnabled(b.mcpEnabled)
+      if (b.mcpEnabled && readToken()) void refreshIdentity()
+    })
   }, [])
+
+  const openCredential = () => {
+    setTokenDraft('')
+    setCredError('')
+    setCredOpen(true)
+  }
+
+  const bindCredential = async () => {
+    const token = tokenDraft.trim()
+    if (!token) {
+      setCredError('请输入 Studio MCP 凭证令牌')
+      return
+    }
+    writeToken(token)
+    setCredBusy(true)
+    const res = await loadIdentity()
+    setCredBusy(false)
+    if (res.ok && res.identity) {
+      setIdentity(res.identity)
+      setHasStoredToken(true)
+      setCredError('')
+      setTokenDraft('')
+      setCredOpen(false)
+      return
+    }
+    writeToken('')
+    setIdentity(null)
+    setHasStoredToken(false)
+    setCredError(res.error || '凭证校验失败')
+  }
+
+  const clearCredential = () => {
+    writeToken('')
+    setIdentity(null)
+    setHasStoredToken(false)
+    setCredError('')
+    setTokenDraft('')
+    setCredOpen(false)
+  }
+
+  const handleCaptureSaved = async (rawId: string) => {
+    await reload()
+    if (rawId) setRawSelected(rawId)
+  }
 
   const graph = useMemo(() => {
     if (!data) return null
@@ -238,13 +317,28 @@ export default function App() {
           <span className="sub">{data.framework.domain?.name ?? '分层结构知识引擎'}</span>
         </div>
         <div className="meta">
-          <span className={local ? 'mode local' : 'mode readonly'}>
-            {local ? '本地模式 · 可写回' : '只读模式 · 已发布版本'}
+          <span className={identity ? 'mode local' : 'mode readonly'}>
+            {identity
+              ? `${identity.principal} · 可写 ${writableSeats(identity).length ? writableSeats(identity).map((w) => seatName(w.seat)).join('/') : '只读'}`
+              : local
+                ? (mcpEnabled ? '本地服务 · 未绑定凭证（只读）' : '本地服务 · MCP 未启用（只读）')
+                : '只读模式 · 已发布版本'}
           </span>
+          <button className="btn ghost sm" onClick={openCredential}>
+            {identity ? '切换凭证' : '绑定凭证'}
+          </button>
           <span className="built">构建 {data.meta.built_at.replace('T', ' ').slice(0, 16)}</span>
           <span className="fp" title="派生库指纹">数据指纹 {data.meta.db_fingerprint}</span>
         </div>
       </header>
+
+      {hasStoredToken && !identity && credError && (
+        <div className="note-box warn">
+          <strong>已保存的凭证不可用</strong>
+          <span>{credError}</span>
+          <button className="btn sm" onClick={openCredential}>重新绑定</button>
+        </div>
+      )}
 
       {unverified && (
         <div className="banner">
@@ -344,18 +438,37 @@ export default function App() {
           <VerifyQueue
             data={data}
             local={local}
+            mcpEnabled={mcpEnabled}
+            identity={identity}
+            onNeedCredential={openCredential}
             onSaved={reload}
             onOpenPriority={() => go('workbench', 'priority')}
             onOpenRaw={openRaw}
           />
         )}
         {area === 'verify' && curSub === 'evidence' && (
-          <EvidenceView data={data} local={local} selected={rawSelected} onSelect={setRawSelected} />
+          <EvidenceView
+            data={data}
+            local={local}
+            mcpEnabled={mcpEnabled}
+            identity={identity}
+            onNeedCredential={openCredential}
+            onCaptured={handleCaptureSaved}
+            selected={rawSelected}
+            onSelect={setRawSelected}
+          />
         )}
         {area === 'verify' && curSub === 'pending' && <PendingView fw={data.framework} />}
         {area === 'verify' && curSub === 'candidates' && <CandidatesView data={data} />}
         {area === 'verify' && curSub === 'review' && (
-          <ReviewView data={data} local={local} onSaved={reload} />
+          <ReviewView
+            data={data}
+            local={local}
+            mcpEnabled={mcpEnabled}
+            identity={identity}
+            onNeedCredential={openCredential}
+            onSaved={reload}
+          />
         )}
 
         {area === 'board' && <BoardView data={data} />}
@@ -366,6 +479,64 @@ export default function App() {
           <WorkbenchView data={data} section={curSub as WorkbenchSection} />
         )}
       </main>
+
+      {credOpen && (
+        <div className="modal-backdrop" role="presentation" onClick={() => { if (!credBusy) setCredOpen(false) }}>
+          <div
+            className="modal card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="绑定 Studio MCP 凭证"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2>绑定 Studio MCP 凭证</h2>
+            <p className="hint">
+              浏览器写入与 agent 使用同一张 Studio MCP 凭证：服务端把凭证 <code>principal</code> 绑定为
+              <code> actor_id</code>，再与凭证席位上限、运行期 <code>work/actors.json</code> 指派、
+              专家职责矩阵取交集；核验人 / 复核人自动用该主体，不再由表单自报 actor 或 reviewer。
+            </p>
+            <p className="hint">
+              令牌只保存在本标签页 <code>sessionStorage</code>，关闭标签页即失效；不会写入导出的静态数据。
+              {!mcpEnabled && ' 当前服务端未启用 MCP 凭证（/mcp 返回 503），绑定不会成功。'}
+            </p>
+            {identity && (
+              <div className="note-box">
+                <strong>当前身份</strong>
+                <span>
+                  <code>{identity.principal}</code> · 凭证可写席位{' '}
+                  {identity.allowedSeats.length ? identity.allowedSeats.map(seatName).join(' / ') : '只读'}
+                </span>
+              </div>
+            )}
+            <label className="field">
+              <span>Studio MCP 凭证令牌（至少 16 字符；管理员用 tools.mcp_auth 发放）</span>
+              <input
+                type="password"
+                autoComplete="off"
+                value={tokenDraft}
+                disabled={credBusy}
+                onChange={(e) => setTokenDraft(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void bindCredential() }}
+                placeholder="粘贴 IC_MCP_TOKEN 或 auth.json 中的 token"
+              />
+            </label>
+            {credError && <p className="err">{credError}</p>}
+            <div className="actions modal-actions">
+              <button className="btn" disabled={credBusy || !tokenDraft.trim()} onClick={() => void bindCredential()}>
+                {credBusy ? '校验凭证中…' : '绑定并校验'}
+              </button>
+              <button className="btn ghost" disabled={credBusy} onClick={() => setCredOpen(false)}>
+                取消
+              </button>
+              {hasStoredToken && (
+                <button className="btn ghost" disabled={credBusy} onClick={clearCredential}>
+                  清除当前凭证
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

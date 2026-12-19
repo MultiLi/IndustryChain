@@ -1,7 +1,8 @@
 # Studio MCP 交界面
 
-MCP 是工作台**服务端**的可编程交界面，与前端同级：同一个 `ic.serve` 进程、同一个监听端口、
-同一套 `ic/studio.py` 应用层与 `ic/content.py` 写回语义。不另起进程/端口，也不是进程内调用。
+MCP 是工作台**服务端**的工具交界面：agent 直接调用，前端页面绑定 Studio MCP 凭证后也调用同一端点，
+写操作不再另开无认证 REST 接口。二者共用同一个 `ic.serve` 进程、同一个监听端口、同一套
+`ic/studio.py` 应用层、写锁与 `ic/content.py` 写回语义。不另起进程/端口，也不是进程内调用。
 接口实现在 `ic/mcp.py`，挂在服务端 `POST /mcp`；状态与契约版本见 `GET /health`。
 
 ## 启动与凭证
@@ -112,8 +113,10 @@ MCP 端点：`http://127.0.0.1:8787/mcp`（test 沙盒换对应端口；`/health
 }
 ```
 
-agent 通过 MCP 工具工作；人用同一服务的前端阅读/操作。内容贡献者的 skill 只是对
-`studio_*` 工具的编排封装，不修改服务端规则，也不另开写库通道。
+agent 通过 MCP 工具工作；人在同一服务的前端阅读，点击页面右上角「绑定凭证」粘贴管理员/运维
+发放的 Studio MCP token 后，也经 `/mcp` 调用同一批 `studio_*` 工具（token 只存浏览器
+sessionStorage，关闭标签页失效）。未绑定、token 无效或 MCP 未启用时前端只读；读页面与静态快照
+仍无需凭证。内容贡献者的 skill 只是对 `studio_*` 工具的编排封装，不修改服务端规则，也不另开写库通道。
 
 ## 传输与协议
 
@@ -168,7 +171,7 @@ agent 通过 MCP 工具工作；人用同一服务的前端阅读/操作。内�
 | 工具 | 说明 |
 |---|---|
 | `studio_status` | 统一判断投影：核验进度、复核覆盖/欠账、原文证据链覆盖、候选判决、空列缺口 |
-| `studio_goals` | 按席位/专长切片给目标、实时缺口与建议工具（`seat` 可 `all`，可选 `specialty`；返回当前 principal 的 actor 指派） |
+| `studio_goals` | 按席位/专长切片给目标、实时缺口与建议工具（`seat` 可 `all`，可选 `specialty`；返回当前 principal 的 actor 指派与凭证 `allowed_seats`，只读凭证为空数组） |
 | `studio_board` | 协作质量看板：actor 指派 + 按 `(domain, expert_type, specialty)` 切片的 goals 与质量指标；可选 `seat`/`specialty` 过滤 |
 | `studio_next` | 按核验预算排序的待办（`limit`、可选 `seat`） |
 | `studio_reviewable` | 盲态复核任务；只给对象、承重原因、已有/缺失 scope，不泄漏原 verdict/note/摘录 |
@@ -213,8 +216,16 @@ agent 通过 MCP 工具工作；人用同一服务的前端阅读/操作。内�
   `auth.json` 的 `credentials` 数组支持多个 actor 各自持有独立 token；为了最小权限，
   生产者与独立复核人应使用不同 actor 的凭证，宏观复核凭证通常只需 `macro` 席位（或只读）。
 - 写操作在服务端进程内由一把可重入锁串行化（写库 + 自动发布）；不提供跨进程写锁。
-  不要在服务运行时用旧 CLI/`ic.desk` 并发写同一数据根。前端旧写接口暂时保留兼容，正式自动化只走 MCP。
-- 旧 CLI/前端写表单无认证，`--actor`/表单 actor 是显式自报标识；仍必须在同一环境 `work/actors.json`
-  有 active 指派，写回同样落 `actor_actions` 并强制复核人 ≠ 作者。它们不是安全边界。
+  不要在服务运行时用旧 CLI/`ic.desk` 并发写同一数据根。前端与 agent 的写操作走同一 `/mcp`：
+  页面右上角「绑定凭证」绑定 MCP token 后以 Bearer 调用，与 MCP 共用写锁、错误码与
+  `published`/`publish_error` 语义；旧的 `/api/verify`、`/api/review` 无认证写接口已移除
+  （POST 返回 404）。未绑定 token、凭证无效或 MCP 未启用时前端只读：`GET /api/ping` 返回
+  `{mode:"local", mcp:<是否启用MCP>, write_requires_token:true}` 供页面探测，`GET /health` 的
+  `mcp.enabled` 仍是公开契约。
+- `python3 -m ic.desk` 本地 CLI 仍保留为运维/兼容入口，`--actor`/`IC_ACTOR` 是显式自报标识，
+  不是身份认证或安全边界；它仍必须在同一环境 `work/actors.json` 有 active 指派，写回同样落
+  `actor_actions` 并强制复核人 ≠ 作者。前端写操作不再由表单自报 `actor`/`reviewer`：服务端以
+  Bearer 绑定的 principal 作为 `actor_id`（`reviewer` 留空时同样用 principal），并校验凭证席位
+  授权与运行期 actor 指派。
 - 外部调用者不要把 MCP 当通用执行器；`tools/list` 中没有 SQL、任意 shell、构建/部署工具，
   内容 skill 只能编排 `studio_*` 工具。

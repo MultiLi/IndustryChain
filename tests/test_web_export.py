@@ -119,6 +119,34 @@ class PendingCounts(unittest.TestCase):
             self.assertEqual(flow["conclusions"]["total_records"], 1)
             self.assertEqual(flow["evidence"]["total"]["missing"], 1)
 
+            # 盲态复核任务独立导出：与 MCP studio_reviewable 同源，只含对象/承重/scope 缺口。
+            reviewable = json.loads(
+                (root / "web-public" / config.DATA_DIR / "reviewable.json")
+                .read_text(encoding="utf-8")
+            )
+            self.assertTrue(reviewable["blind"])
+            self.assertEqual(set(reviewable["by_seat"]), {"technical", "research", "macro"})
+            forbidden = {"decision", "verifier", "evidence_excerpt", "reviews", "note",
+                         "reason", "verdict"}
+            for items in reviewable["by_seat"].values():
+                for item in items:
+                    self.assertEqual(set(item) & forbidden, set())
+                    self.assertIn("missing_scopes", item)
+                    self.assertIn("weight_reasons", item)
+
+            # 主判断快照只留 summary / evidence：不把逐条原判断 verdict / 摘录 / 核验人送到前端。
+            judgment = json.loads(
+                (root / "web-public" / config.DATA_DIR / "judgment.json")
+                .read_text(encoding="utf-8")
+            )
+            self.assertEqual(set(judgment), {"summary", "evidence"})
+            self.assertNotIn("targets", judgment)
+
+            # 复核理由台账不再导出到前端；需要读 reviews 表走 MCP studio_records/reviewable 权限面。
+            self.assertFalse(
+                (root / "web-public" / config.DATA_DIR / "reviews.json").exists()
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

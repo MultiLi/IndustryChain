@@ -1357,3 +1357,34 @@ button.flow-alert:hover { border-color: #484f58; background: #161d27; }
   .flow-card { padding: 14px; }
   .flow-feed-row { grid-template-columns: 68px 46px minmax(0, 1fr); }
 }
+
+/* ── 凭证绑定 / 页面内捕获 / 写回反馈 ─────────────── */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 100; display: flex; align-items: center;
+  justify-content: center; padding: 20px; background: rgba(1, 4, 9, .72);
+}
+.modal {
+  width: min(640px, 100%); max-height: 88vh; overflow: auto;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .55); background: var(--panel);
+}
+.modal h2 { margin-top: 0; }
+.modal-actions { margin-top: 14px; flex-wrap: wrap; }
+.identity-note { border-left-color: var(--up); margin-top: 10px; }
+.write-feedback { margin: 10px 0; align-items: center; }
+.write-feedback .btn { margin-left: auto; }
+.capture-box {
+  border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+  background: var(--panel); margin: 10px 0; display: flex; flex-direction: column; gap: 6px;
+}
+.capture-box.compact { background: var(--panel-2); margin: 0; }
+.capture-fields { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.capture-fields .field { min-width: 140px; }
+.capture-fields .field.grow { flex: 1 1 280px; }
+.capture-hint { margin: 0; }
+.capture-box .note-box { margin: 4px 0 0; }
+.seat-tabs { margin: 8px 0 4px; }
+.seat-tabs em { font-style: normal; color: var(--dim); margin-left: 4px; font-size: 11px; }
+.check input { accent-color: var(--accent); }
+.field input:disabled, .field select:disabled, .field textarea:disabled {
+  opacity: .55; cursor: not-allowed;
+}

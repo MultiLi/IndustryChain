@@ -13,10 +13,19 @@ agent_created: true
 
 ## 交界面：前端 + MCP
 
-- **人**：用 Studio 前端浏览知识、查看证据与结果，贡献者登录/授权后使用写动作；读页面永远保留。
+- **人**：用 Studio 前端浏览知识、查看证据与结果；读页面与静态快照无需凭证，纯只读发布版只能读。
+  贡献者点击页面右上角「绑定凭证」，粘贴管理员/运维发放的 Studio MCP token（只存浏览器
+  sessionStorage，关闭标签页失效）；绑定后页面用该 Bearer 调同一 `/mcp` 的 `studio_*` 工具，与
+  agent 共用写锁、错误码和 `published`/`publish_error` 语义，并显示当前 principal（即运行期
+  `actor_id`）、凭证 `allowed_seats`、运行期 actor 指派与可写席位。`actor`/`reviewer` 不再由表单
+  自报（服务端默认用已认证 principal）。未绑定、token 无效或 MCP 未启用时保持只读。
+  当前页面可直接完成 `studio_capture`（原始凭证页/核验详情）、`studio_verify`（promote/reject/hold，
+  以及修订已有 promote 结论的 `revise`，须附新 raw 与逐字摘录）与 `studio_review`（复核页）；
+  `set`/`append`/`append_batch`/`add`/`amend`/`decide`/`publish`/`verify_batch` 等其余工具仍主要经
+  MCP 或后续表单（网页暂未全部提供表单），已绑定 token 的人也可经同一 `/mcp` 调用。
 - **agent / skill**：用 Studio MCP 服务端的工具。MCP 是工作台服务端的可编程交界面
   （`POST /mcp`，Streamable HTTP / JSON-RPC 2.0，Bearer 凭证），与前端共用同一个服务端和同一套
-  应用层规则；不是命令行，也不是函数导入。
+  应用层规则（前端绑定凭证后也调同一端点）；不是命令行，也不是函数导入。
 - 宿主若已挂载该 MCP，直接按 `tools/list` 使用 `studio_*` 工具：先调用 `studio_goals`
   看本席位/专长切片目标与缺口（按专长切片用 `studio_goals {"specialty":"..."}`，看全局看板用
   `studio_board`），再决定动作。工具返回统一结构化信封
@@ -38,7 +47,7 @@ agent_created: true
 | 你要做什么 | 归属 | 入口 |
 |---|---|---|
 | 改代码、`experts/` 专家注册表、`domains/` 领域包、枚举、口径、能力实现、写守卫、测试、前端 | **产品／架构／研发一体化架构角色** | 仓内开发流程（`docs/WORKFLOW.md` + git + CI）；**不写判断列** |
-| 核验、补列、追加观测／预测、新增结构数据、判决候选、复核 | 内容侧 | MCP `studio_*` 工具（人也可用前端），继续下面两步 |
+| 核验、补列、追加观测／预测、新增结构数据、判决候选、复核 | 内容侧 | MCP `studio_*` 工具（人用前端，绑定凭证后经同一 `/mcp`；页面已提供 capture/verify/review），继续下面两步 |
 
 ## 第二步：确认内容席位（`technical` / `research` / `macro`）
 
@@ -64,7 +73,9 @@ agent_created: true
 2. **复核**（“复核／质疑／第二意见／抽查一条已有结论”）→ 加载 `industrychain-content-review`。
    先按 scope 选资格：`evidence` 技术／行研；`technical` 仅技术且需 `specialty`；`structural` 仅宏观。
    **提交前先盲态独立取证，不看原 verdict／note／摘录；不要调用 `studio_show` 或按目标 row 查
-   `studio_records`／原摘录来偷看原判断。**
+   `studio_records`／原摘录来偷看原判断。** 前端「复核覆盖」页按席位只加载 `reviewable.json`
+   盲态任务（与 `studio_reviewable` 同源，不含原 verdict／note／摘录／复核理由，也不加载原判断
+   targets 或复核理由台账），提交仍走同一 `studio_review`。
 3. **只是想知道现在该做什么** → 先调用 `studio_goals {seat}` 或
    `studio_goals {"seat":"technical","specialty":"<专长>"}`、`studio_board {}`，再看对应 skill。
 
@@ -72,7 +83,7 @@ agent_created: true
 
 | 工具 | 用途 |
 |---|---|
-| `studio_goals` | 席位/专长切片 → 目标、实时缺口、完成判据与建议工具；返回当前 actor 指派 |
+| `studio_goals` | 席位/专长切片 → 目标、实时缺口、完成判据与建议工具；返回当前 principal 的 actor 指派与凭证 `allowed_seats`（只读凭证为空） |
 | `studio_board` | 按 `(domain, expert_type, specialty)` 的协作看板：actor 指派、目标与质量 |
 | `studio_status` | 统一投影：核验进度、复核覆盖/欠账、候选、空列缺口 |
 | `studio_next` | 按核验预算排序的待办（可按席位过滤） |
@@ -101,7 +112,7 @@ agent_created: true
 - ✗ 改 `ic/` `tools/` `tests/` `web/` `experts/` `domains/` `capabilities.toml` 或口径、枚举、优先级公式、派生规则
 - ✗ 绕过 MCP 直接编辑 `data/store.sqlite` 或手改 `raw/` 里的原件／`meta.json`
 - ✗ 在本地 shell 里跑 `make ci` / `make data` / `make build` / `python3 -m ic run` 或旧 CLI 写命令；
-  内容侧只调用 Studio MCP 工具（人用前端）
+  内容侧只经 Studio MCP 工具或前端写入（前端绑定凭证后走同一 `/mcp`）
 - ✗ 改不属于自己席位的字段／表，或做没有资格的 scope 复核
 - ✗ 用 `studio_verify` 覆盖原核验人的结论来表达异议；用 `studio_review`，原结论只由原核验席
   重跑 `studio_verify` 并显式 `revise=true` 修订

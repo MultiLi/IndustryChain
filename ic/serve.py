@@ -6,15 +6,16 @@
 本地与发布共用同一份 dist 产物——你测的就是发布的那个包。
 
 同一服务端的两类交界面：
-    前端：GET /、/api/ping、/api/raw/<raw_id>/text、/data/*.json；POST /api/verify、/api/review
+    前端：GET /、/api/ping、/api/raw/<raw_id>/text、/data/*.json（只读静态/动态快照）
     MCP： POST /mcp（Streamable HTTP / JSON-RPC 2.0，Bearer 凭证）；GET /health
-          MCP 是正式外部接口：不另起进程/端口；凭证与允许席位由 McpConfig 从环境变量
-          或数据根 `mcp/auth.json` 加载，未配置时仅 /mcp 返回 503，前端照常工作。
+          MCP 既是 agent 的正式接口，也是前端写入的唯一通道：页面绑定 MCP 凭证后
+          直接调用 `POST /mcp` 的 `studio_*` 工具，与 agent 使用同一应用层
+          `ic/studio.py`、同一把写锁、同一套发布与错误语义。
+          未配置凭证时仅 /mcp 返回 503，读页面照常工作。
           工具清单与语义见 `ic/mcp.py` 与 `ic/studio.py`。
 
-写回语义全部委托 `ic/content.py`——网页、MCP 与命令行工作台（`python3 -m ic.desk`）
-共用同一份判断，避免「网页能核验、MCP 另一套口径」的双份真源。
-写回后重建派生产物的链路取自 `config.PUBLISH_CHAIN`，不另抄一份白名单。
+前端不再暴露 `/api/verify`、`/api/review` 这类无认证、自报 actor 的写接口：
+写权限只认 Bearer 凭证绑定的 principal，读页面（静态 JSON、raw 文本）不加认证。
 
 **prod 下核验写回会被 store 守卫拒绝**（策展数据只读）。要在 prod 核验，
 必须以 `IC_ALLOW_PROD_WRITE=1` 启动——那是明确的"我要写判断资产"声明；
@@ -24,49 +25,19 @@ from __future__ import annotations
 
 import json
 import logging
-import subprocess
 import sys
 import time
 from contextlib import suppress
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-from . import config, content, mcp, store
+from . import config, mcp, store
 from . import raw as raw_evidence
 
 DIST = config.WEB_DIST
 # 前端数据的 URL 前缀与导出子目录名。web.export 写 WEB_PUBLIC/<DATA_DIR>/，
 # vite 构建时把 publicDir 原样拷进 dist——两者同名同结构，才能对位 overlay。
 DATA_DIR = config.DATA_DIR
-VALID_DECISIONS = content.VALID_DECISIONS
 LOG = logging.getLogger("ic.serve")
-
-
-def _refresh() -> tuple[bool, str]:
-    """重建派生库再导出。
-
-    派生库是缓存，核验写回后必须重建——否则 edge_current 视图里的 bucket
-    仍是旧值，前端会出现「队列里已移出、图上仍标未核验」的矛盾状态。
-
-    注意这里**不需要**重新构建前端：`web.export` 写的是 web-public/data/，
-    而 `Handler` 对 /data/*.json 优先读 web-public（见 do_GET）。vite 只是把
-    publicDir 原样拷进 dist，产物里的那份是构建期快照——写回后若仍读 dist，
-    会出现「保存成功、刷新后页面不变」的假成功。
-
-    链路取自 `config.PUBLISH_CHAIN` 而非在这里另列一份：另列一份必然漂移。
-    漂移的失效模式很隐蔽——网页核验后「概览」数字更新了，但「框架」「文档」
-    页仍是旧数据，因为那两份产物根本不在硬编码的链里。
-    """
-    # 与 desk.publish 共用同一份白名单：发布只重建派生产物，绝不写 work/ 等策展区。
-    # 核验队列是派生任务清单，但历史约定归架构侧 make data 重建；这里不能偷偷多跑一步，
-    # 否则命令行与网页写回后的队列状态会分叉。
-    chain = list(config.PUBLISH_CHAIN)
-    r = subprocess.run(
-        [sys.executable, "-m", "ic", "run", *chain],
-        cwd=config.ROOT, capture_output=True, text=True, check=False,
-    )
-    if r.returncode != 0:
-        return False, (r.stdout + r.stderr).strip()[-600:]
-    return True, ""
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -149,7 +120,13 @@ class Handler(SimpleHTTPRequestHandler):
                 {"Allow": "POST"},
             )
         if path == "/api/ping":
-            return self._json(200, {"mode": "local"})
+            # mode=local 表示本机有 Studio 服务端（可读本地 raw 全文、可调 /mcp）；
+            # mcp=False 时页面仍可读，但没有写入通道。
+            return self._json(200, {
+                "mode": "local",
+                "mcp": self._mcp_cfg() is not None,
+                "write_requires_token": True,
+            })
         if path.startswith("/api/raw/"):
             parts = path.strip("/").split("/")
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "raw" and parts[3] == "text":
@@ -251,55 +228,9 @@ class Handler(SimpleHTTPRequestHandler):
         route = self.path.split("?")[0]
         if route == "/mcp":
             return self._handle_mcp_post()
-        if route not in ("/api/verify", "/api/review"):
-            return self._json(404, {"ok": False, "error": "未知接口"})
-        try:
-            n = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(n) or b"{}")
-        except (ValueError, json.JSONDecodeError):
-            return self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
-
-        try:
-            if route == "/api/verify":
-                edge_id = str(body.get("edge_id", "")).strip()
-                tier = str(body.get("tier", "company")).strip() or "company"
-                seat = str(body.get("seat", "")).strip()
-                excerpt = str(body.get("evidence_excerpt", "")).strip()
-                reviewer = str(body.get("reviewer", "")).strip()
-                decision = str(body.get("decision", "")).strip()
-                raw_id = str(body.get("raw", "") or body.get("raw_id", "")).strip()
-                actor = str(body.get("actor", "")).strip()
-                specialty = str(body.get("specialty", "")).strip()
-                if not edge_id:
-                    return self._json(400, {"ok": False, "error": "缺少 edge_id"})
-                message = content.verify(tier, edge_id, decision, excerpt, reviewer, seat,
-                                         raw_id=raw_id, actor=actor, specialty=specialty)
-            else:
-                ref_id = str(body.get("ref_id", "")).strip()
-                if not ref_id:
-                    return self._json(400, {"ok": False, "error": "缺少 ref_id"})
-                message = content.review(
-                    str(body.get("tier", "company")).strip() or "company",
-                    ref_id,
-                    str(body.get("verdict", "")).strip(),
-                    str(body.get("reviewer", "")).strip(),
-                    str(body.get("reason", "")).strip(),
-                    str(body.get("note", "")).strip(),
-                    str(body.get("scope", "")).strip(),
-                    str(body.get("specialty", body.get("domain", ""))).strip(),
-                    str(body.get("seat", "")).strip(),
-                    str(body.get("actor", "")).strip(),
-                )
-        except content.ContentError as e:
-            return self._json(400, {"ok": False, "error": str(e)})
-        except SystemExit as e:
-            # prod 只读守卫在写入口抛 SystemExit。转成 403 而非让进程退出——
-            # 否则前端会看到连接断开，却不知道是因为只读。
-            return self._json(403, {"ok": False, "error": str(e)})
-        ok, err = _refresh()
-        if not ok:
-            return self._json(500, {"ok": False, "error": f"写回成功但重建失败：{err}"})
-        return self._json(200, {"ok": True, "message": message})
+        # 所有写操作只走同一服务端的 `/mcp`（Bearer 凭证 → StudioService）；
+        # 旧的 `/api/verify`、`/api/review` 无认证写入口已移除。
+        return self._json(404, {"ok": False, "error": "未知接口；写操作请走同一服务端的 /mcp"})
 
     def _method_not_allowed(self) -> None:
         route = self.path.split("?")[0]

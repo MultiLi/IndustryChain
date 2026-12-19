@@ -230,6 +230,9 @@ class StudioService:
             "specialty": spec,
             "interface": "mcp",
             "actor_id": self.actor.principal,
+            # 凭证被授予的写席位上限（与运行期 actor 指派取交集后才构成有效写权限）。
+            # 前端绑定凭证后据此显示可用写动作，不用让用户猜；只读凭证返回空数组。
+            "allowed_seats": list(self.actor.seats),
             "assignments": actors.for_actor(self.actor.principal),
             "goals": items,
         }

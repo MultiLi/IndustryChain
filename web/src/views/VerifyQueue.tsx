@@ -1,17 +1,29 @@
 import { Fragment, useMemo, useState } from 'react'
-import { saveVerify } from '../data'
+import { studioCall, writableSeats } from '../studio'
+import type { Identity, WriteMeta } from '../studio'
 import type { Dataset, EvidenceLink, QueueRow, RawCapture } from '../types'
 import { label, substMeaning } from '../types'
+import CaptureForm from './CaptureForm'
+import WriteFeedback, { type WriteResultInfo } from './WriteFeedback'
 
 interface Props {
   data: Dataset
   local: boolean
+  mcpEnabled: boolean
+  identity: Identity | null
+  onNeedCredential: () => void
   onSaved: () => Promise<void>
   onOpenPriority?: () => void
   onOpenRaw?: (rawId: string) => void
 }
 
-export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOpenRaw }: Props) {
+interface VerifyData extends WriteMeta {
+  next?: string
+}
+
+export default function VerifyQueue({
+  data, local, mcpEnabled, identity, onNeedCredential, onSaved, onOpenPriority, onOpenRaw,
+}: Props) {
   const fw = data.framework
   const [q, setQ] = useState('')
   const [ev, setEv] = useState('all')
@@ -21,14 +33,13 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
   const [draft, setDraft] = useState({
     raw: '',
     evidence_excerpt: '',
-    reviewer: '',
-    actor: '',
-    specialty: '',
     decision: 'hold',
-    seat: 'research',
+    seat: '',
+    specialty: '',
+    revise: false,
   })
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState('')
+  const [result, setResult] = useState<WriteResultInfo | null>(null)
 
   // 公司关系行的两端是公司，能力依赖行的两端是能力——同一张表里必须能各自解析出名字
   const nameOf = useMemo(() => {
@@ -53,6 +64,7 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
   }, [data.queue, q, ev, tier, minSubst])
 
   const keyOf = (r: QueueRow) => `${r.tier}:${r.ref_id}`
+  const openRow = rows.find((r) => keyOf(r) === open) ?? null
 
   const rawById = useMemo(() => {
     const m = new Map<string, RawCapture>()
@@ -71,6 +83,25 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
     return m
   }, [data.evidence.links])
 
+  // 核验层归属：能力依赖归 technical，能力持有/公司关系归 research；只列当前凭证实
+  // 际可写的席位（凭证席位上限 ∩ active actor 指派），服务端仍会再次校验。
+  const seatOptionsFor = (t: string) => {
+    const wanted = t === 'capability' ? 'technical' : 'research'
+    return writableSeats(identity).filter((w) => w.seat === wanted)
+  }
+  const activeSeat = openRow
+    ? (() => {
+        const opts = seatOptionsFor(openRow.tier)
+        return opts.find((o) => o.seat === draft.seat) ?? opts[0]
+      })()
+    : undefined
+  const seatSpecs = activeSeat?.specialties ?? []
+  const activeSpecialty = activeSeat?.seat === 'technical'
+    ? (seatSpecs.length <= 1
+        ? seatSpecs[0] ?? ''
+        : seatSpecs.includes(draft.specialty) ? draft.specialty : '')
+    : ''
+
   const toggle = (r: QueueRow) => {
     const k = keyOf(r)
     if (open === k) {
@@ -78,45 +109,100 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
       return
     }
     setOpen(k)
+    const opts = seatOptionsFor(r.tier)
+    const firstSpecs = opts[0]?.specialties ?? []
     setDraft({
       raw: '',
       evidence_excerpt: r.evidence_excerpt,
-      reviewer: r.reviewer,
-      actor: '',
-      specialty: '',
       decision: r.decision || 'hold',
-      seat: r.tier === 'capability' ? 'technical' : 'research',
+      seat: opts[0]?.seat ?? '',
+      // 多专长 actor 不默认挑第一个；必须由使用者显式选择本次专长。
+      specialty: firstSpecs.length === 1 ? firstSpecs[0] : '',
+      revise: false,
     })
-    setMsg('')
+    setResult(null)
   }
 
   const submit = async (r: QueueRow) => {
+    if (!mcpEnabled) {
+      setResult({ error: '当前服务端未启用 MCP 凭证，无法写入。' })
+      return
+    }
+    if (!identity) {
+      onNeedCredential()
+      setResult({ error: '未绑定 Studio MCP 凭证，请先绑定后再提交。', code: 'NO_TOKEN' })
+      return
+    }
+    const opts = seatOptionsFor(r.tier)
+    const seat = opts.find((o) => o.seat === draft.seat) ?? opts[0]
+    if (!seat) {
+      setResult({
+        error: r.tier === 'capability'
+          ? `当前凭证/actor 没有可用的 technical 写席位，无法核验${label(fw, 'review_tier', r.tier) || r.tier}。`
+          : `当前凭证/actor 没有可用的 research 写席位，无法核验${label(fw, 'review_tier', r.tier) || r.tier}。`,
+        code: 'FORBIDDEN_SEAT',
+      })
+      return
+    }
+    const specs = seat.specialties ?? []
+    const specialty = seat.seat === 'technical'
+      ? (specs.length <= 1 ? specs[0] ?? '' : (specs.includes(draft.specialty) ? draft.specialty : ''))
+      : ''
+    if (seat.seat === 'technical' && specs.length > 1 && !specialty) {
+      setResult({ error: '当前 actor 的 technical 指派有多个专长，请选择本次核验专长。' })
+      return
+    }
     if (draft.decision === 'promote' && !draft.evidence_excerpt.trim()) {
-      setMsg('升级为 core 必须填写证据原文摘录。')
+      setResult({ error: '升级为 core 必须填写证据原文摘录。' })
       return
     }
     if (draft.decision === 'promote' && !draft.raw.trim()) {
-      setMsg('升级为 core 必须引用 raw 原件：先在终端运行 `python3 -m ic.desk capture <URL|文件> --seat <席位> --json`，把返回的 raw_id 填在下面。')
+      setResult({ error: '升级为 core 必须引用 raw 原件：可在下方直接捕获原文，或填写已有 raw_id。' })
+      return
+    }
+    if (r.decision === 'promote' && draft.decision === 'promote' && !draft.revise) {
+      setResult({ error: '该条已有 promote 核验结论；覆盖原结论必须勾选「修订（revise）」并附新 raw 与摘录。' })
       return
     }
     setBusy(true)
-    const res = await saveVerify({
-      edge_id: r.ref_id,
+    const res = await studioCall<VerifyData>('studio_verify', {
+      ref_id: r.ref_id,
       tier: r.tier,
-      seat: draft.seat,
+      decision: draft.decision,
       raw: draft.raw.trim(),
-      evidence_excerpt: draft.evidence_excerpt,
-      reviewer: draft.reviewer,
-      actor: draft.actor.trim(),
-      specialty: draft.specialty.trim(),
-      decision: draft.decision as 'promote' | 'reject' | 'hold',
+      excerpt: draft.evidence_excerpt,
+      seat: seat.seat,
+      specialty,
+      revise: draft.revise,
+      publish: true,
     })
     setBusy(false)
     if (!res.ok) {
-      setMsg(`保存失败：${res.error}`)
+      if (res.auth) onNeedCredential()
+      setResult({ error: res.error, code: res.code })
       return
     }
+    const d = res.data
+    setResult({ message: d.message, published: d.published, publishError: d.publish_error })
     setOpen(null)
+    await onSaved()
+  }
+
+  const retryPublish = async () => {
+    setBusy(true)
+    const res = await studioCall<WriteMeta>('studio_publish', {})
+    setBusy(false)
+    if (!res.ok) {
+      if (res.auth) onNeedCredential()
+      setResult((prev) => ({ ...prev, error: res.error, code: res.code }))
+      return
+    }
+    setResult((prev) => ({
+      ...prev,
+      published: true,
+      publishError: undefined,
+      message: prev?.message ? `${prev.message}（派生已发布）` : '派生产物已重建并发布。',
+    }))
     await onSaved()
   }
 
@@ -186,9 +272,36 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
           )}
         </details>
         {!local && (
-          <span> 当前为只读模式：核验录入需在本地运行 python3 -m ic serve。</span>
+          <span> 当前为只读静态版本：核验录入需在本地 Studio 服务并绑定 MCP 凭证。</span>
+        )}
+        {local && !mcpEnabled && (
+          <span> 本地服务未启用 MCP 凭证（mcp/auth.json），当前只读。</span>
+        )}
+        {local && mcpEnabled && !identity && (
+          <span> 当前未绑定凭证：读页面保留；写入请点击右上角「绑定凭证」。</span>
         )}
       </div>
+
+      {identity && mcpEnabled && (
+        <div className="note-box identity-note">
+          <strong>当前写身份</strong>
+          <span>
+            principal <code>{identity.principal}</code> · 可写席位{' '}
+            {writableSeats(identity).length
+              ? writableSeats(identity).map((w) => (w.seat === 'technical' ? '技术专家' : w.seat === 'research' ? '行研专家' : '宏观研究者')).join(' / ')
+              : '无'}。核验人与复核人由服务端绑定已认证 principal，不再自填 actor / reviewer。
+          </span>
+        </div>
+      )}
+
+      {!openRow && (
+        <WriteFeedback
+          result={result}
+          busy={busy}
+          onRetryPublish={retryPublish}
+          onNeedCredential={onNeedCredential}
+        />
+      )}
 
       <table className="table">
         <thead>
@@ -309,10 +422,34 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
                           </div>
                         )
                       })()}
+
+                      {!identity && mcpEnabled && (
+                        <div className="note-box warn">
+                          <strong>只读查看</strong>
+                          <span>
+                            核验、修订与原文捕获需要绑定 Studio MCP 凭证；凭证决定 principal 与可写席位，
+                            服务端再按运行期 actor 指派和席位职责矩阵校验。
+                          </span>
+                          <button className="btn sm" onClick={onNeedCredential}>绑定凭证</button>
+                        </div>
+                      )}
+
+                      <CaptureForm
+                        identity={identity}
+                        mcpEnabled={mcpEnabled}
+                        onNeedCredential={onNeedCredential}
+                        preferredSeat={r.tier === 'capability' ? 'technical' : 'research'}
+                        onCaptured={(rawId) => {
+                          if (rawId) setDraft((prev) => ({ ...prev, raw: rawId }))
+                          void onSaved()
+                        }}
+                        compact
+                      />
+
                       <label className="field">
-                        <span>raw 原件编号（promote 必填；先 capture 落原文，摘录须能在原件中找到）</span>
+                        <span>raw 原件编号（promote / revise 必填；可先在上方捕获，摘录须能在原件中找到）</span>
                         <input
-                          disabled={!local}
+                          disabled={!identity || !mcpEnabled || busy}
                           value={draft.raw}
                           onChange={(e) => setDraft({ ...draft, raw: e.target.value })}
                           placeholder="R-0123456789abcdef"
@@ -328,10 +465,10 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
                         </datalist>
                       </label>
                       <label className="field">
-                        <span>证据原文摘录（升级为 core 必填）</span>
+                        <span>证据原文摘录（升级为 core / 修订必填）</span>
                         <textarea
                           rows={3}
-                          disabled={!local}
+                          disabled={!identity || !mcpEnabled || busy}
                           value={draft.evidence_excerpt}
                           onChange={(e) =>
                             setDraft({ ...draft, evidence_excerpt: e.target.value })
@@ -341,46 +478,46 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
                       </label>
                       <div className="field-row">
                         <label className="field">
-                          <span>核验人</span>
-                          <input
-                            disabled={!local}
-                            value={draft.reviewer}
-                            onChange={(e) => setDraft({ ...draft, reviewer: e.target.value })}
-                          />
-                        </label>
-                        <label className="field">
-                          <span>运行期 actor_id（由管理员在 work/actors.json 指派）</span>
-                          <input
-                            disabled={!local}
-                            value={draft.actor}
-                            placeholder="research-1 / tech-1 …"
-                            onChange={(e) => setDraft({ ...draft, actor: e.target.value })}
-                          />
-                        </label>
-                        <label className="field">
-                          <span>专长 specialty（actor 有多个专长时必填）</span>
-                          <input
-                            disabled={!local}
-                            value={draft.specialty}
-                            placeholder="foundry / memory …"
-                            onChange={(e) => setDraft({ ...draft, specialty: e.target.value })}
-                          />
-                        </label>
-                        <label className="field">
-                          <span>席位</span>
+                          <span>席位（受凭证席位 ∩ actor 指派约束）</span>
                           <select
-                            disabled={!local}
-                            value={draft.seat}
-                            onChange={(e) => setDraft({ ...draft, seat: e.target.value })}
+                            disabled={!identity || !mcpEnabled || busy || seatOptionsFor(r.tier).length <= 1}
+                            value={activeSeat?.seat ?? ''}
+                            onChange={(e) => {
+                              const next = seatOptionsFor(r.tier).find((o) => o.seat === e.target.value)
+                              setDraft({
+                                ...draft,
+                                seat: e.target.value,
+                                specialty: next?.specialties?.[0] ?? '',
+                              })
+                            }}
                           >
-                            <option value="technical">技术专家</option>
-                            <option value="research">行研专家</option>
+                            {seatOptionsFor(r.tier).length === 0 && <option value="">无可用席位</option>}
+                            {seatOptionsFor(r.tier).map((o) => (
+                              <option key={o.seat} value={o.seat}>
+                                {o.seat === 'technical' ? '技术专家' : '行研专家'}
+                              </option>
+                            ))}
                           </select>
                         </label>
+                        {activeSeat?.seat === 'technical' && seatSpecs.length > 1 && (
+                          <label className="field">
+                            <span>专长 specialty（多专长 actor 必填）</span>
+                            <select
+                              disabled={!identity || !mcpEnabled || busy}
+                              value={activeSpecialty}
+                              onChange={(e) => setDraft({ ...draft, specialty: e.target.value })}
+                            >
+                              <option value="">选择专长…</option>
+                              {seatSpecs.map((s) => (
+                                <option key={s} value={s}>{s}</option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
                         <label className="field">
                           <span>结论</span>
                           <select
-                            disabled={!local}
+                            disabled={!identity || !mcpEnabled || busy}
                             value={draft.decision}
                             onChange={(e) => setDraft({ ...draft, decision: e.target.value })}
                           >
@@ -390,15 +527,37 @@ export default function VerifyQueue({ data, local, onSaved, onOpenPriority, onOp
                           </select>
                         </label>
                       </div>
-                      {msg && <p className="err">{msg}</p>}
+                      {r.decision === 'promote' && (
+                        <label className="check">
+                          <input
+                            type="checkbox"
+                            checked={draft.revise}
+                            disabled={!identity || !mcpEnabled || busy}
+                            onChange={(e) => setDraft({ ...draft, revise: e.target.checked })}
+                          />
+                          修订已有 promote 结论（revise=true；保留旧摘录并追加新 raw 证据链，须附新摘录）
+                        </label>
+                      )}
+                      <WriteFeedback
+                        result={result}
+                        busy={busy}
+                        onRetryPublish={retryPublish}
+                        onNeedCredential={onNeedCredential}
+                      />
                       <div className="actions">
-                        <button className="btn" disabled={!local || busy} onClick={() => submit(r)}>
+                        <button
+                          className="btn"
+                          disabled={!identity || !mcpEnabled || busy || seatOptionsFor(r.tier).length === 0}
+                          onClick={() => void submit(r)}
+                        >
                           {busy ? '保存中…' : '保存'}
                         </button>
                         <button className="btn ghost" onClick={() => setOpen(null)}>
                           关闭
                         </button>
-                        {!local && <span className="dim">只读模式下不可保存</span>}
+                        {(!identity || !mcpEnabled) && (
+                          <span className="dim">绑定凭证并可写后保存；当前只读</span>
+                        )}
                       </div>
                     </div>
                   </td>

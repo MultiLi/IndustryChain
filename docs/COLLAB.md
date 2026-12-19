@@ -8,8 +8,10 @@
 由 `ic/seats.py` 供内容工作台与校验消费。领域与专家类型是 M:N：领域只引用专家，不复制专家定义；
 维护规则见 [EXPERTS.md](EXPERTS.md)。运行期 actor 指派（谁以哪类专家身份服务哪个领域/专长）在数据根
 `work/actors.json`，由 `ic/actors.py` 校验并记入 `actor_actions`（见 [EXPERTS.md](EXPERTS.md)）。
-内容侧对外只经 Studio 前端或服务端 MCP 工具（`studio_*`）；两者共用 `ic/studio.py` 应用层与
-`ic/content.py` 写回语义，协议与凭证见 [MCP.md](MCP.md)。
+内容侧对外只经 Studio 前端或服务端 MCP 工具（`studio_*`）；前端绑定 MCP 凭证后同样经 `/mcp`
+调用 `studio_*`，人与 agent 共用凭证绑定的 principal、`ic/studio.py` 应用层、写锁与
+`ic/content.py` 写回语义；读页面/静态快照无需凭证。旧的 `/api/verify`、`/api/review` 无认证写接口
+已移除。协议与凭证见 [MCP.md](MCP.md)。
 原则与矩阵必须一致：改分工先改本文件，再改契约并跑门禁。席位权限不以职级划分，也没有上级覆盖下级结论的通道。
 
 一句话：**架构一条线（产品／架构／研发一体化）与内容三个专业席位（技术／行研／宏观）；
@@ -27,10 +29,13 @@
 - **架构不拆席**：产品、架构、前端与后端研发由同一个一体化角色负责；代码、领域包、口径与能力实现归它，内容判断与数据行不归它。
 - **复核不是独立席位**：同领域专家换盲态上下文、按封闭清单独立再取证。技术专家可做 `technical` 复核，宏观研究者只做 `structural` 复核。
 - **一手核对不是独立席位**：它是可兼任动作，由能读原文的技术或行研专家执行 `review --scope evidence`。宏观研究者不得做 `evidence` / `technical` 复核。
-- **席位与 actor 必须声明**：MCP 写工具显式传 `seat`，凭证 `principal` 绑定为 `actor_id`；CLI 用
-  `--seat`/`--actor`（或 `IC_SEAT`/`IC_ACTOR`），网页写表单显式填 `actor`。MCP 凭证先限制可写席位，
-  运行期 actor 指派再限定 expert_type/domain/specialties，最后按专家 profile × 领域职责校验字段与动作。
-  本地 CLI/网页的 actor 是自报标识，用于防误用与追溯，不是身份认证或安全边界。
+- **席位与 actor 必须声明**：MCP 写工具显式传 `seat`，凭证 `principal` 绑定为 `actor_id`；前端绑定
+  同一 MCP 凭证后经 `/mcp` 写入，同样以凭证 principal 为 `actor_id`，不再由页面表单自报
+  `actor`/`reviewer`（未绑定 token、凭证无效或 MCP 未启用时只读；`studio_goals` 返回凭证的
+  `allowed_seats`）。凭证先限制可写席位，运行期 actor 指派再限定 expert_type/domain/specialties，
+  最后按专家 profile × 领域职责校验字段与动作。`python3 -m ic.desk` 本地 CLI 仅作运维/兼容入口，
+  `--actor`（或 `IC_ACTOR`）是显式自报标识，用于防误用与追溯，不是身份认证或安全边界；它仍必须以
+  active 指派的 actor 身份写回、落 `actor_actions` 并强制复核人 ≠ 作者。
 
 ## 知识层命名
 
@@ -99,12 +104,19 @@
 复核是同领域专家**换盲态上下文重新取证**，不是坐在原结论上做评语：
 
 - **共享 base**：口径、定义、字段规范、其他已核结论与证据。
-- **隔离 thinking**：不先看原核验人的 `verdict`、`note`、证据摘录或复核理由。`reviewable --seat <席位>` 只返回对象、承重原因、已有 scope 与缺失 scope；开始复核时不要调用 `show <ref_id>` 查看原判断，也不要把 `show` 的输出交给复核上下文。
-- **复核人 ≠ 作者**：`review` 拒绝 actor_id 或 reviewer 显示标识等于该目标任一结论作者的提交；
-  独立复核须换一个已认证 actor 凭证（MCP principal）或不同 actor 标识，原结论与 reviewer 字段不改。
-  运行期由架构/运维在数据根 `mcp/auth.json` 为独立复核 actor 单独发放凭证（同一服务支持多个
-  Bearer token/principal；不共用作者 token，也不靠改 `reviewer` 显示名绕过）。
-- 提交 `review` 后才对照原判断，说明维持或质疑的原因。`review` 自动触发派生产物重建，使复核记录与欠账状态可见。
+- **隔离 thinking**：不先看原核验人的 `verdict`、`note`、证据摘录或复核理由。MCP `studio_reviewable`
+  与前端「复核覆盖」页读取的 `reviewable.json`（同源的按席位盲态投影）只返回对象、承重原因、
+  已有 scope 与缺失 scope，不含原 verdict／note／摘录／复核理由；前端不再加载逐条原判断 targets
+  或复核理由台账。开始复核时不要调用 `studio_show`（CLI 兼容 `show <ref_id>`）查看原判断，
+  也不要把 `show` 的输出交给复核上下文。
+- **复核人 ≠ 作者**：`review`（MCP `studio_review`）拒绝 actor_id 或 reviewer 显示标识等于该目标
+  任一结论作者的提交；独立复核须换一个已认证 actor 凭证（MCP/前端绑定的 principal），原结论与
+  reviewer 字段不改。运行期由架构/运维在数据根 `mcp/auth.json` 为独立复核 actor 单独发放凭证
+  （同一服务支持多个 Bearer token/principal；前端在「绑定凭证」粘贴该独立 token，不共用作者 token，
+  也不靠改 `reviewer` 显示名绕过）。CLI 兼容入口仍需不同 actor 标识，但不构成安全边界。
+- 提交 `review` 后才对照原判断，说明维持或质疑的原因。`studio_review` 成功后默认自动发布，使复核
+  记录与欠账状态可见；若 `published=false` 且带 `publish_error`，记录已落库，改用 `studio_publish`
+  重试，不要重跑 `studio_review`（会追加重复意见）。
 - `review` 只接受真实存在且已有结论的条目；派生承重候选（单点候选、sole）属于待复核判断，也可先进入复核投影。
 
 ### 三个复核 scope
@@ -188,7 +200,7 @@ B3 的完成判据要硬：`role=primary` 这类标签在没有份额时是**不
 原则要落成可执行校验，不靠人记：
 
 1. 权限唯一来源是 `experts/<type>/profile.toml`（全局专家类型）与 `domains/<domain>/responsibilities.json`（领域职责，引用专家 id + competency）；`ic/seats.py` 编译生效矩阵并校验表／字段／条件归属（`state_vars.var`、`predictions.tier_basis`、`assumptions.tier`）与核验／复核资格。`ic/content.py`、`ic/studio.py`、`ic/mcp.py` 与 `ic/desk.py` 不另维护一份权限表。
-2. 写命令必须声明 `seat` 与运行期 `actor`（MCP 由凭证绑定 principal）；非法席位/actor 指派、越权字段、
+2. 写命令必须声明 `seat` 与运行期 `actor`（MCP 与前端经 `/mcp` 写入由凭证绑定 principal；CLI 兼容入口用显式自报 `--actor` 但仍须匹配 active 指派）；非法席位/actor 指派、越权字段、
    越权 scope、缺省 `specialty`（CLI 旧名 `--domain`）的 `technical` 复核都直接拒绝。
 3. `reviews` 记录 `tier`、`scope`、`reviewer`、`reviewer_domain`（历史存储列名，语义是专长 specialty；`technical` 必填，`structural` 可空）等字段；`review` 只追加一行，不能修改任何判断字段。`actor_actions` 追加 actor/领域/专长/profile 版本，用于审计与切片质量看板。
 4. 统一判断投影消费队列 decision、结构表 `last_verified` 与 `reviews`，供 `status`、`goals`、`reviewable`、校验与页面导出共用；承重欠账 = 未覆盖 `≥2 个不同 scope 且含 structural` 的承重点数。

@@ -142,19 +142,14 @@ class ReviewPublishes(unittest.TestCase):
 
 
 class ServeUsesSamePublishChain(unittest.TestCase):
-    """网页写回不能再偷偷重建 work/verify_queue，否则与 CLI 发布链分叉。"""
+    """前端写回不再走独立的子进程重建路径，而与 MCP 共用 StudioService 发布链。"""
 
-    def test_refresh_runs_only_publish_chain(self):
+    def test_legacy_serve_refresh_removed(self):
         from ic import serve
-        done = mock.Mock(returncode=0, stdout="", stderr="")
-        with mock.patch.object(serve.subprocess, "run", return_value=done) as run:
-            ok, err = serve._refresh()
-        self.assertTrue(ok)
-        self.assertEqual(err, "")
-        cmd = run.call_args.args[0]
-        tail = cmd[cmd.index("run") + 1:]
-        self.assertEqual(tail, list(config.PUBLISH_CHAIN))
-        self.assertNotIn("graph.verify_queue", tail)
+        # 旧实现用 `serve._refresh()` 另起 subprocess 跑 ic run，绕过 StudioService
+        # 的写锁、错误码与 published/publish_error 语义；已删除，写操作只走 /mcp。
+        self.assertFalse(hasattr(serve, "_refresh"))
+        self.assertFalse(hasattr(serve, "subprocess"))
 
 
 class CapturePublishesEvidenceView(unittest.TestCase):
