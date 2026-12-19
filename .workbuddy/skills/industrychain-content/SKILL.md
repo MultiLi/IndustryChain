@@ -20,9 +20,11 @@ agent_created: true
   `actor_id`）、凭证 `allowed_seats`、运行期 actor 指派与可写席位。`actor`/`reviewer` 不再由表单
   自报（服务端默认用已认证 principal）。未绑定、token 无效或 MCP 未启用时保持只读。
   当前页面可直接完成 `studio_capture`（原始凭证页/核验详情）、`studio_verify`（promote/reject/hold，
-  以及修订已有 promote 结论的 `revise`，须附新 raw 与逐字摘录）与 `studio_review`（复核页）；
-  `set`/`append`/`append_batch`/`add`/`amend`/`decide`/`publish`/`verify_batch` 等其余工具仍主要经
-  MCP 或后续表单（网页暂未全部提供表单），已绑定 token 的人也可经同一 `/mcp` 调用。
+  以及修订已有 promote 结论的 `revise`，须附新 raw 与逐字摘录）、`studio_review`（复核页）、
+  `studio_decide`（候选能力页，技术专家）与 `studio_publish`（顶栏「重建发布」）；
+  其余工具可经「工作台 → MCP 工具台」调用（绑定凭证后读取服务端 `tools/list`，按 schema 模板调用
+  全部 `studio_*`，含 `set`/`append`/`append_batch`/`add`/`amend`/`verify_batch` 与只读诊断），
+  与 agent 走同一 `/mcp`、同一 principal 与权限语义；常用动作优先使用专用表单。
 - **agent / skill**：用 Studio MCP 服务端的工具。MCP 是工作台服务端的可编程交界面
   （`POST /mcp`，Streamable HTTP / JSON-RPC 2.0，Bearer 凭证），与前端共用同一个服务端和同一套
   应用层规则（前端绑定凭证后也调同一端点）；不是命令行，也不是函数导入。
@@ -47,7 +49,7 @@ agent_created: true
 | 你要做什么 | 归属 | 入口 |
 |---|---|---|
 | 改代码、`experts/` 专家注册表、`domains/` 领域包、枚举、口径、能力实现、写守卫、测试、前端 | **产品／架构／研发一体化架构角色** | 仓内开发流程（`docs/WORKFLOW.md` + git + CI）；**不写判断列** |
-| 核验、补列、追加观测／预测、新增结构数据、判决候选、复核 | 内容侧 | MCP `studio_*` 工具（人用前端，绑定凭证后经同一 `/mcp`；页面已提供 capture/verify/review），继续下面两步 |
+| 核验、补列、追加观测／预测、新增结构数据、判决候选、复核 | 内容侧 | MCP `studio_*` 工具（人用前端，绑定凭证后经同一 `/mcp`；页面已提供 capture/verify/review/decide 与 MCP 工具台），继续下面两步 |
 
 ## 第二步：确认内容席位（`technical` / `research` / `macro`）
 

@@ -32,7 +32,7 @@ REQUIRED_DATA = [
     "nodes.json", "edges.json", "shadow.json", "queue.json",
     "capabilities.json", "capability_edges.json", "holders.json",
     "predictions.json", "assumptions.json", "state_vars.json", "framework.json",
-    "candidates.json", "docs.json", "judgment.json", "reviewable.json",
+    "candidates.json", "docs.json", "judgment.json", "reviewable.json", "ledger.json",
     "evidence.json", "meta.json",
 ]
 

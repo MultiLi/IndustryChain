@@ -1388,3 +1388,21 @@ button.flow-alert:hover { border-color: #484f58; background: #161d27; }
 .field input:disabled, .field select:disabled, .field textarea:disabled {
   opacity: .55; cursor: not-allowed;
 }
+
+/* ── MCP 工具台 / 协作台账 ─────────────────────── */
+.tool-console { display: flex; flex-direction: column; gap: 8px; }
+.tool-console-head { align-items: flex-end; }
+.tool-template-actions { flex-wrap: wrap; }
+.tool-args {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+  line-height: 1.5; min-height: 180px;
+}
+.tool-output {
+  margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px;
+  background: #0b0f14; color: #c9d1d9; font-size: 12px; line-height: 1.5;
+  max-height: 440px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+}
+.ledger-wrap { overflow-x: auto; margin-top: 10px; }
+.ledger-table td { vertical-align: top; font-size: 12px; }
+.ledger-cell { white-space: normal; word-break: break-word; min-width: 72px; max-width: 280px; }
+.ledger-cell.wide { white-space: pre-wrap; min-width: 260px; max-width: 560px; word-break: break-word; }

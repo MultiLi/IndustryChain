@@ -390,6 +390,17 @@ export interface ReviewableData {
   by_seat: Record<string, ReviewableTask[]>
 }
 
+/** 协作台账明细：与 MCP `studio_records` 可读的工作表一致，值为数据库行的原样投影。 */
+export type LedgerRow = Record<string, string>
+
+export interface LedgerData {
+  actor_actions: LedgerRow[]
+  amendments: LedgerRow[]
+  status_log: LedgerRow[]
+  buffers: LedgerRow[]
+  fin_quarterly: LedgerRow[]
+}
+
 export interface ActorAssignment {
   actor_id: string
   expert_type: string
@@ -681,6 +692,7 @@ export interface Dataset {
   docs: Doc[]
   judgment: Judgment
   reviewable: ReviewableData
+  ledger: LedgerData
   evidence: EvidenceData
   board: BoardData
   /** 旧发布产物可能缺 flow.json；页面显示可重建提示而不是整页失败 */

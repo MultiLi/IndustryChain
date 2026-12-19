@@ -16,11 +16,13 @@ export default function WriteFeedback({
   busy,
   onRetryPublish,
   onNeedCredential,
+  onDismiss,
 }: {
   result: WriteResultInfo | null
   busy?: boolean
   onRetryPublish?: () => void | Promise<void>
   onNeedCredential?: () => void
+  onDismiss?: () => void
 }) {
   if (!result) return null
   if (result.error) {
@@ -31,6 +33,7 @@ export default function WriteFeedback({
         {onNeedCredential && result.code && /UNAUTHORIZED|NO_TOKEN|FORBIDDEN/.test(result.code) && (
           <button className="btn ghost sm" onClick={onNeedCredential}>绑定/切换凭证</button>
         )}
+        {onDismiss && <button className="btn ghost sm" onClick={onDismiss}>关闭</button>}
       </div>
     )
   }
@@ -53,6 +56,7 @@ export default function WriteFeedback({
       ) : result.published === true ? (
         <span className="dim">已自动重建并发布派生产物，页面数据已刷新。</span>
       ) : null}
+      {onDismiss && <button className="btn ghost sm" onClick={onDismiss}>关闭</button>}
     </div>
   )
 }

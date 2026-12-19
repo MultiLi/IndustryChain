@@ -11,6 +11,7 @@ import type { ActorAssignment } from './types'
 
 const base = import.meta.env.BASE_URL
 const TOKEN_KEY = 'ic_studio_mcp_token'
+let memoryToken = ''
 
 export interface BackendInfo {
   /** 本机是否存在 ic.serve（提供 /api/raw 全文读取与 /mcp）。 */
@@ -57,21 +58,41 @@ export interface WriteMeta {
   preview_up?: boolean
 }
 
+export interface McpToolInfo {
+  name: string
+  title?: string
+  description?: string
+  inputSchema?: {
+    type?: string
+    properties?: Record<string, Record<string, unknown>>
+    required?: string[]
+    additionalProperties?: boolean
+  }
+  annotations?: {
+    readOnlyHint?: boolean
+    destructiveHint?: boolean
+    idempotentHint?: boolean
+    openWorldHint?: boolean
+  }
+}
+
 export function readToken(): string {
   try {
-    return sessionStorage.getItem(TOKEN_KEY) ?? ''
+    const t = sessionStorage.getItem(TOKEN_KEY) ?? ''
+    return t || memoryToken
   } catch {
-    return ''
+    return memoryToken
   }
 }
 
 export function writeToken(token: string): void {
   const t = token.trim()
+  memoryToken = t
   try {
     if (t) sessionStorage.setItem(TOKEN_KEY, t)
     else sessionStorage.removeItem(TOKEN_KEY)
   } catch {
-    // 无 sessionStorage 的极端环境只影响持久化，不影响本次页面内调用（token 仍在内存 draft）
+    // 无 sessionStorage 时退化为当前页面内存中的 token；刷新后失效
   }
 }
 
@@ -89,9 +110,9 @@ export async function detectBackend(): Promise<BackendInfo> {
 
 let nextRpcId = 1
 
-export async function studioCall<T = Record<string, unknown>>(
-  name: string,
-  args: Record<string, unknown> = {},
+export async function mcpRpc<T = unknown>(
+  method: string,
+  params: Record<string, unknown> = {},
 ): Promise<StudioResult<T>> {
   const token = readToken()
   if (!token) {
@@ -113,8 +134,8 @@ export async function studioCall<T = Record<string, unknown>>(
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: nextRpcId++,
-        method: 'tools/call',
-        params: { name, arguments: args },
+        method,
+        params,
       }),
       cache: 'no-store',
     })
@@ -165,8 +186,18 @@ export async function studioCall<T = Record<string, unknown>>(
       error: String(rpcError.message ?? 'MCP 请求失败'),
     }
   }
-  const result = obj.result as Record<string, unknown> | undefined
-  if (!result) return { ok: false, code: 'EMPTY_RESULT', error: 'MCP 返回为空' }
+  if (!('result' in obj)) return { ok: false, code: 'EMPTY_RESULT', error: 'MCP 返回为空' }
+  return { ok: true, data: obj.result as T }
+}
+
+/** 调用一个 MCP `studio_*` 工具并解包统一信封 `{ok, tool, data|error}`。 */
+export async function studioCall<T = Record<string, unknown>>(
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<StudioResult<T>> {
+  const rpc = await mcpRpc<Record<string, unknown>>('tools/call', { name, arguments: args })
+  if (!rpc.ok) return rpc
+  const result = rpc.data
   let payload: Record<string, unknown> | null = null
   if (result.structuredContent && typeof result.structuredContent === 'object') {
     payload = result.structuredContent as Record<string, unknown>
@@ -193,6 +224,15 @@ export async function studioCall<T = Record<string, unknown>>(
   }
   if (!payload) return { ok: false, code: 'EMPTY_RESULT', error: 'MCP 工具返回无法解析' }
   return { ok: true, data: (payload.data ?? payload) as T }
+}
+
+/** 读取服务端 tools/list：工具台据此展示工具描述、只读标记与参数模板。 */
+export async function listStudioTools(): Promise<StudioResult<McpToolInfo[]>> {
+  const rpc = await mcpRpc<{ tools?: McpToolInfo[] }>('tools/list', {})
+  if (!rpc.ok) return rpc
+  const tools = rpc.data?.tools
+  if (!Array.isArray(tools)) return { ok: false, code: 'EMPTY_RESULT', error: 'MCP 工具清单格式异常' }
+  return { ok: true, data: tools }
 }
 
 export async function loadIdentity(): Promise<{

@@ -84,6 +84,12 @@ def run(ctx) -> dict:
             for seat in seats.content_seats()
         },
     })
+    # 协作台账：MCP studio_records 能读的工作表，人也应能读到明细（不只状态大盘的聚合）。
+    # 全部是当前环境数据根只读快照；分页/搜索由前端完成，不另造口径。
+    _dump("ledger", {
+        name: tables.read_table(name)
+        for name in ("actor_actions", "amendments", "status_log", "buffers", "fin_quarterly")
+    })
     # 协作看板：按 (domain, expert_type, specialty) 的目标切片与质量指标。
     # 复用同一份 desk.goals/workboard 计算，不在前端另造口径；actor 文件缺失时
     # 仍导出空指派与待办缺口（页面可查，不假装有人已上岗）。

@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { loadDataset } from './data'
 import { buildAdj, buildReverse } from './graph'
 import {
-  detectBackend, loadIdentity, readToken, seatName, writableSeats, writeToken,
+  detectBackend, loadIdentity, readToken, seatName, studioCall, writableSeats, writeToken,
 } from './studio'
-import type { Identity } from './studio'
+import type { Identity, WriteMeta } from './studio'
 import { nonFlowTypes } from './types'
 import type { Area, Dataset } from './types'
 import Overview from './views/Overview'
@@ -26,6 +26,9 @@ import TechView from './views/TechView'
 import ObservationsView from './views/ObservationsView'
 import BoardView from './views/BoardView'
 import StatusBoard from './views/StatusBoard'
+import LedgerView from './views/LedgerView'
+import ToolConsoleView from './views/ToolConsoleView'
+import WriteFeedback, { type WriteResultInfo } from './views/WriteFeedback'
 
 /**
  * 一级导航按「用户要回答的问题」分区，不再按实现模块平铺：
@@ -134,6 +137,11 @@ const SUBS: Record<Exclude<Area, 'overview' | 'flow'>, SubGroup[]> = {
     {
       items: [
         { id: 'slices', label: '切片目标与质量', badge: (d) => d.board.slices.length },
+        {
+          id: 'ledger',
+          label: '协作台账',
+          badge: (d) => (d.ledger?.actor_actions?.length ?? 0) + (d.ledger?.amendments?.length ?? 0),
+        },
       ],
     },
   ],
@@ -158,6 +166,7 @@ const SUBS: Record<Exclude<Area, 'overview' | 'flow'>, SubGroup[]> = {
       items: [
         { id: 'capabilities', label: '系统能力' },
         { id: 'priority', label: '核验优先级' },
+        { id: 'console', label: 'MCP 工具台' },
       ],
     },
   ],
@@ -174,6 +183,8 @@ export default function App() {
   const [credBusy, setCredBusy] = useState(false)
   const [credError, setCredError] = useState('')
   const [hasStoredToken, setHasStoredToken] = useState(false)
+  const [publishBusy, setPublishBusy] = useState(false)
+  const [publishResult, setPublishResult] = useState<WriteResultInfo | null>(null)
   const [area, setArea] = useState<Area>('overview')
   const [rawSelected, setRawSelected] = useState('')
   const [learnCapability, setLearnCapability] = useState('')
@@ -268,6 +279,24 @@ export default function App() {
     if (rawId) setRawSelected(rawId)
   }
 
+  const rebuildPublish = async () => {
+    setPublishBusy(true)
+    const res = await studioCall<WriteMeta>('studio_publish', {})
+    setPublishBusy(false)
+    if (!res.ok) {
+      if (res.auth) openCredential()
+      setPublishResult({ error: res.error, code: res.code })
+      return
+    }
+    const d = res.data
+    setPublishResult({
+      message: d.message || '已重建派生产物并发布。',
+      published: d.published ?? true,
+      publishError: d.publish_error,
+    })
+    await reload()
+  }
+
   const graph = useMemo(() => {
     if (!data) return null
     // 拓扑推断只用流动边；领域包声明的非流边保留在数据里供展示，但不进邻接表
@@ -327,10 +356,30 @@ export default function App() {
           <button className="btn ghost sm" onClick={openCredential}>
             {identity ? '切换凭证' : '绑定凭证'}
           </button>
+          {identity && identity.allowedSeats.length > 0 && (
+            <button
+              className="btn ghost sm"
+              disabled={publishBusy}
+              title="调用 studio_publish 重建 PUBLISH_CHAIN 派生产物与页面导出；不写判断资产"
+              onClick={() => void rebuildPublish()}
+            >
+              {publishBusy ? '发布中…' : '重建发布'}
+            </button>
+          )}
           <span className="built">构建 {data.meta.built_at.replace('T', ' ').slice(0, 16)}</span>
           <span className="fp" title="派生库指纹">数据指纹 {data.meta.db_fingerprint}</span>
         </div>
       </header>
+
+      {publishResult && (
+        <WriteFeedback
+          result={publishResult}
+          busy={publishBusy}
+          onRetryPublish={rebuildPublish}
+          onNeedCredential={openCredential}
+          onDismiss={() => setPublishResult(null)}
+        />
+      )}
 
       {hasStoredToken && !identity && credError && (
         <div className="note-box warn">
@@ -459,7 +508,16 @@ export default function App() {
           />
         )}
         {area === 'verify' && curSub === 'pending' && <PendingView fw={data.framework} />}
-        {area === 'verify' && curSub === 'candidates' && <CandidatesView data={data} />}
+        {area === 'verify' && curSub === 'candidates' && (
+          <CandidatesView
+            data={data}
+            local={local}
+            mcpEnabled={mcpEnabled}
+            identity={identity}
+            onNeedCredential={openCredential}
+            onSaved={reload}
+          />
+        )}
         {area === 'verify' && curSub === 'review' && (
           <ReviewView
             data={data}
@@ -471,11 +529,21 @@ export default function App() {
           />
         )}
 
-        {area === 'board' && <BoardView data={data} />}
+        {area === 'board' && curSub === 'slices' && <BoardView data={data} />}
+        {area === 'board' && curSub === 'ledger' && <LedgerView data={data} />}
 
         {area === 'system' && <FrameworkView data={data} section={curSub as SystemSection} />}
 
-        {area === 'workbench' && (
+        {area === 'workbench' && curSub === 'console' && (
+          <ToolConsoleView
+            local={local}
+            mcpEnabled={mcpEnabled}
+            identity={identity}
+            onNeedCredential={openCredential}
+            onSaved={reload}
+          />
+        )}
+        {area === 'workbench' && curSub !== 'console' && (
           <WorkbenchView data={data} section={curSub as WorkbenchSection} />
         )}
       </main>
