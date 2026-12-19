@@ -154,7 +154,7 @@ sessionStorage，关闭标签页失效）。未绑定、token 无效或 MCP 未�
 - 失败码：`FORBIDDEN_SEAT`（凭证未被授予该 seat，或只读凭证调用写工具）、
   `INVALID_SEAT`、`CONTENT_REJECTED`（判断/内容规则拒绝）、`SEAT_DENIED`（域模型席位归属拒绝）、
   `RAW_REJECTED`（raw 缺失/篡改/不可抽取/摘录对不上）、`NOT_FOUND`、`PUBLISH_FAILED`、
-  `INTERNAL_ERROR`。
+  `ENV_READONLY`（prod 策展区只读守卫拒绝写入）、`INTERNAL_ERROR`。
 - **写回与发布分离**：写工具成功时若 `published=true` 表示派生与页面导出已重建；若
   `published=false` 且带 `publish_error`，判断已落库，不要重跑写操作造成重复追加/拒绝，
   改用 `studio_publish` 重试。默认自动发布；传 `"publish":false` 可批量后统一调用 `studio_publish`。
