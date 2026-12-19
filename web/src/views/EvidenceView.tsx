@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { fetchRawText } from '../data'
+import type { Identity } from '../studio'
 import { label } from '../types'
 import type { Dataset, EvidenceLink, RawCapture } from '../types'
+import CaptureForm from './CaptureForm'
 
 interface Props {
   data: Dataset
   local: boolean
+  mcpEnabled: boolean
+  identity: Identity | null
+  onNeedCredential: () => void
+  onCaptured: (rawId: string) => Promise<void>
   selected: string
   onSelect: (rawId: string) => void
 }
@@ -46,7 +52,9 @@ function isHttpUrl(value: string): boolean {
   return /^https?:\/\//i.test(value.trim())
 }
 
-export default function EvidenceView({ data, local, selected, onSelect }: Props) {
+export default function EvidenceView({
+  data, local, mcpEnabled, identity, onNeedCredential, onCaptured, selected, onSelect,
+}: Props) {
   const fw = data.framework
   const [q, setQ] = useState('')
   const [scope, setScope] = useState<'all' | 'linked' | 'unlinked' | 'broken'>('all')
@@ -185,13 +193,18 @@ export default function EvidenceView({ data, local, selected, onSelect }: Props)
   if (data.evidence.raws.length === 0) {
     return (
       <>
+        <CaptureForm
+          identity={identity}
+          mcpEnabled={mcpEnabled}
+          onNeedCredential={onNeedCredential}
+          onCaptured={onCaptured}
+        />
         <div className="note-box warn">
           <strong>还没有原始凭证</strong>
           <span>
-            <code>raw/</code> 目前是空的。核验前先用{' '}
-            <code>python3 -m ic.desk capture &lt;URL|本地文件&gt; --seat research --json</code>{' '}
-            把原文落成不可变原件，再带 <code>--raw &lt;raw_id&gt;</code> 提交 promote。捕获后运行{' '}
-            <code>python3 -m ic.desk publish</code>（或写回时自动发布）即可在这里看到。
+            <code>raw/</code> 目前是空的。在上方绑定 Studio MCP 凭证后填入原文 URL 或服务主机
+            本地路径即可捕获为不可变原件；也可由 agent 经 MCP <code>studio_capture</code> 捕获。
+            核验时引用返回的 <code>raw_id</code> 提交 promote。
           </span>
         </div>
         {orphanLinks.length > 0 && (
@@ -209,12 +222,18 @@ export default function EvidenceView({ data, local, selected, onSelect }: Props)
 
   return (
     <>
+      <CaptureForm
+        identity={identity}
+        mcpEnabled={mcpEnabled}
+        onNeedCredential={onNeedCredential}
+        onCaptured={onCaptured}
+      />
       <div className="note-box">
-        <strong>原始凭证库 · 只读快照</strong>
+        <strong>原始凭证库 · 原件不可变</strong>
         <span>
           每条 raw 是 <code>capture</code> 落地的不可变原件（内容哈希寻址）；页面展示元信息、原件抽取的纯文本，
-          以及哪些判断的 promote 引用了它。原件只读：被改动会在这里标红失效。要新增凭证请先在终端{' '}
-          <code>capture</code>，本页不编辑原件。
+          以及哪些判断的 promote 引用了它。原件只读：被改动会在这里标红失效。新增凭证可直接用上方
+          「捕获为 raw 原件」（与 MCP <code>studio_capture</code> 同一工具与凭证身份），本页不编辑已捕获原件。
         </span>
       </div>
 
@@ -461,7 +480,8 @@ export default function EvidenceView({ data, local, selected, onSelect }: Props)
               {currentLinks.length === 0 ? (
                 <p className="hint">
                   这条原件尚未绑定任何 promote。capture 只是把原文落盘；只有{' '}
-                  <code>verify --decision promote --raw {current.id}</code> 成功写回后，才会在这里出现引用它的判断与摘录。
+                  <code>studio_verify</code>（网页核验表单或 MCP）以 <code>decision=promote</code> 引用{' '}
+                  <code>{current.id}</code> 成功写回后，才会在这里出现引用它的判断与摘录。
                 </p>
               ) : (
                 <div className="evidence-links">

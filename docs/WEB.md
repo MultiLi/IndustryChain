@@ -3,15 +3,36 @@
 本文件描述静态前端的数据来源、页面分区与只读发布行为；命令与环境见
 [WORKFLOW.md](WORKFLOW.md)，字段口径见 [DATA.md](DATA.md)。
 
-一份产物两种模式：`web.export` 把派生库导出为静态 JSON（含 `reviews`、统一判断投影 `judgment`、
-`state_vars` 观测、`predictions` 与 `assumptions`）→ `vite build` 出纯静态包；
-本地 `python3 -m ic.serve` 额外提供核验／复核写回接口，发布版探测不到接口即进入只读模式。
-本地测的就是发布的那个包，不存在两套行为。
+一份产物两种模式：`web.export` 把派生库导出为静态 JSON（含盲态复核任务 `reviewable`、统一判断投影
+`judgment` 的 `summary` 与 `evidence`、`state_vars` 观测、`predictions` 与 `assumptions` 等，
+见下方「导出数据」）→ `vite build` 出纯静态包；读页面与静态快照无需凭证。本地
+`python3 -m ic.serve`（或 `make preview`）额外提供本机只读接口与同一服务端的 `POST /mcp`：
+页面右上角「绑定凭证」粘贴管理员/运维发放的 Studio MCP token 后，以该 Bearer 调 `/mcp` 的
+`studio_*` 工具写回；未绑定 token、凭证无效或 MCP 未启用时保持只读。纯只读发布版没有本地服务，
+页面仍只展示静态快照。本地测的就是发布的那个包，不存在两套行为。
 
 ```
 python3 -m ic run web.export && (cd web && npm run build)
-python3 -m ic.serve 8788        # 本地可写回
+python3 -m ic.serve 8788        # 本地服务：读页面 + 绑定凭证后经 /mcp 写回
 ```
+
+**写入与凭证绑定**：前端所有写操作只走同一服务端的 `POST /mcp`（Bearer 凭证 → principal →
+`StudioService`），与 agent 共用同一应用层、写锁、错误码和 `published`/`publish_error` 语义；
+旧的 `/api/verify`、`/api/review` 无认证写接口已从 `ic/serve.py` 移除（POST 返回 404）。
+页面右上角「绑定凭证」接收管理员/运维发放的 Studio MCP token，token 只保存在浏览器
+`sessionStorage`（关闭标签页失效），不进入静态产物或 git；绑定后页面显示当前 principal（即运行期
+`actor_id`）、凭证被授予的 `allowed_seats`、运行期 actor 指派与由此得到的可写席位。`actor`/`reviewer`
+不再由表单自报（服务端默认使用已认证 principal）。本地探测接口 `GET /api/ping` 返回
+`{mode:"local", mcp:<是否启用MCP>, write_requires_token:true}`，页面据此判断本地服务与写入通道是否可用；
+`GET /health` 的 `mcp.enabled` 仍是公开契约。
+
+目前页面可直接完成的人工写入闭环：`原始凭证` 页与核验详情直接调用 `studio_capture`（URL 或本地路径，
+需 technical/research 写席位与必要 `specialty`）；核验表单支持 `promote`/`reject`/`hold` 与 `revise`
+（修订已有 promote 结论，必须附新 raw 与逐字摘录）；复核页支持选择席位/scope/verdict/reason/note 并
+调用 `studio_review`。`set`/`append`/`append_batch`/`add`/`amend`/`decide`/`publish`/`verify_batch`
+等其余工具目前主要由 MCP 或后续表单覆盖，网页端暂未全部提供表单；但任何已绑定 token 的人也可以
+经同一 `/mcp` 调用这些工具（人与 agent 协议同路）。写回成功后页面显示服务端 `message` 与
+`published`/`publish_error`，发布失败可重试 `studio_publish`（写回已落库时不要重跑写操作）。
 
 依赖图为纵向分层布局（上游在上），层内用重心法降交叉。两种读法：
 
@@ -33,7 +54,7 @@ python3 -m ic.serve 8788        # 本地可写回
 
 **「状态大盘」把整条信息流转摊开成一页**：数据由 `ic/flowboard.py` 纯读投影，经发布链的
 `web.export` 导出为 `web-public/data/flow.json`，前端 `StatusBoard.tsx` 只渲染这份快照，
-不在前端另造口径；核验写回触发自动发布后随重建刷新。
+不在前端另造口径；经 `/mcp` 的写回触发自动发布后随重建刷新。
 
 - **主链路五段**：原始凭证（已捕获／被判断引用／未引用）→ 原文证据链（绑定数、当前记录覆盖率、
   缺链分解）→ 核验结论（已结论、待核、promote/hold/reject）→ 复核（提交数、承重覆盖、欠账、
@@ -57,7 +78,13 @@ python3 -m ic.serve 8788        # 本地可写回
 「协作看板」读取 `web-public/data/board.json`（`ic/workboard.py` + `desk.goals` 现算）：展示运行期 actor
 指派（actor/专家类型/领域/专长/profile 版本/active）、按 `(domain, expert_type, specialty)` 切片的
 goals 与质量（待核、已结论、承重覆盖、复核欠账、实际核验/复核产出、证据链），以及未归位说明。
-复核表单要求显式运行期 actor_id；MCP 入口的 actor_id 固定绑定已认证 principal，表单不另造权限口径。
+前端写表单不再自报运行期 `actor_id`：页面绑定 MCP 凭证后经 `/mcp` 写入，`actor_id` 即凭证已认证
+principal；未绑定或 MCP 未启用时页面只读。
+
+「核验 → 复核覆盖」页读取 `web-public/data/reviewable.json`：这是与 MCP `studio_reviewable` 同源的
+按席位盲态任务投影（`{blind:true, by_seat:{<席位>:[...]}}`），只含对象、承重原因、已有/缺失 scope 等，
+不含原 verdict／note／摘录／复核理由。页面按席位展示盲态任务并提交 `studio_review`，不再加载或展示
+原判断 targets 与复核理由台账；数据库 `reviews` 表与 MCP 读接口不变。
 
 **「关键技术」是独立的一级区，把能力依赖对应的关键技术、科技信息拎到页面最前。** 四个子视图：
 
@@ -84,8 +111,10 @@ goals 与质量（待核、已结论、承重覆盖、复核欠账、实际核�
 SHA-256、归档位置、原件抽取的归一化纯文本（HTML 只保留可见正文，安全地按 React 文本渲染，不注入原始 HTML），
 以及引用它的 `evidence_links` 判断与摘录，可搜索并按「已绑定 / 尚未绑定 / 校验失败」筛选。核验队列保留已结论条目供修订，
 对已结论行不展示入队 `reason`（发布快照清空），缺原文链的行显式标记；展开条目时
-也显示其 raw 证据链并可跳到原件。该页只读：捕获与编辑仍走 Studio MCP 的 `studio_capture`
-等工具（或前端写动作），与 MCP 共用同一服务端。
+也显示其 raw 证据链并可跳到原件。绑定凭证后可在该页或核验详情直接调用 `studio_capture`（URL 或
+本地路径，需 technical/research 写席位与必要 `specialty`，经同一 `/mcp`）；原件本身不可编辑，
+未绑定或 MCP 未启用时页面只读。核验表单支持 `promote`/`reject`/`hold`/`revise`，`revise` 用于修订
+已有 promote 结论且必须附新 raw 与逐字摘录；`actor`/`reviewer` 由服务端绑定 principal，不由表单自报。
 
 数据由 `evidence.export` 能力导出到 `web-public/data/evidence.json`（发布链成员；`capture` 与 `promote`
 写回都会自动重建）。真实年报原件可达数十 MB、抽取文本百万字符，所以页面快照只带元信息 + 前 4000 字符预览，
@@ -98,3 +127,13 @@ SHA-256、归档位置、原件抽取的归一化纯文本（HTML 只保留可�
 「核验」区的「待补判断列」一节不写死待办：判断列清单来自领域包 `framework.json` 的 `field_notes`，
 填充率与已核验数由数据实算，补满即从清单消失。空列的口径说明若指向不存在的表/列，
 `validate_framework()` 硬失败——键写错只会让说明静默消失，页面又变回一串没有意义的数字。
+
+**导出数据**：`web.export` 写出的前端 JSON 契约同步为：
+
+- `reviewable.json`：盲态复核任务 `{blind:true, by_seat:{technical, research, macro:[...]}}`，每条含
+  `tier/ref_id/item/src/dst/concluded/weight_bearing/weight_reasons/scopes/missing_scopes/required`，
+  与 MCP `studio_reviewable` 同源（`judgment.for_reviewable`），不含原 verdict/note/摘录/复核人/复核理由。
+- `judgment.json`：只导出统一判断投影的 `summary` 与 `evidence`，不再包含逐条 target 的 verdict、
+  核验人、摘录等原判断字段。
+- `reviews.json`：不再作为前端导出文件（数据库 `reviews` 表与 MCP 读接口不变）。
+- `tools/smoke_dist.py` 的产物必需数据列表已由 `reviews.json` 改为 `reviewable.json`。

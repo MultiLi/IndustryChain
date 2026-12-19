@@ -304,19 +304,6 @@ export interface Assumption {
 export type ReviewScope = 'evidence' | 'technical' | 'structural'
 export type ReviewVerdict = 'uphold' | 'challenge' | 'insufficient'
 
-export interface Review {
-  id: string
-  reviewed_at: string
-  tier: string
-  ref_id: string
-  scope: ReviewScope
-  verdict: ReviewVerdict
-  reviewer: string
-  reviewer_domain: string
-  reason: string
-  note: string
-}
-
 /** 一条已落地的原始凭证（raw/<id>/）的元信息 + 归一化文本快照。 */
 export interface RawCapture {
   id: string
@@ -355,34 +342,6 @@ export interface EvidenceData {
   links: EvidenceLink[]
 }
 
-export interface ReviewView {
-  scope: ReviewScope
-  verdict: ReviewVerdict
-  reviewed_at: string
-  reviewer: string
-  reviewer_domain: string
-}
-
-export interface JudgmentTarget {
-  tier: string
-  ref_id: string
-  src: string
-  dst: string
-  item: string
-  concluded: boolean
-  decision: string
-  verifier: string
-  decided_at: string
-  evidence_excerpt: string
-  weight_bearing: boolean
-  weight_reasons: string[]
-  required: 'two_scopes_with_structural' | 'single_scope'
-  scopes: ReviewScope[]
-  covered: boolean
-  missing_scopes: string[]
-  reviews: ReviewView[]
-}
-
 export interface JudgmentSummary {
   concluded: number
   weight_bearing: number
@@ -407,17 +366,40 @@ export interface EvidenceCoverage {
 }
 
 export interface Judgment {
-  targets: JudgmentTarget[]
   summary: JudgmentSummary
   evidence: EvidenceCoverage
 }
 
-export interface BoardAssignment {
+/** 盲态复核任务：与 MCP `studio_reviewable` 同源，不含原 verdict/note/摘录/复核理由。 */
+export interface ReviewableTask {
+  tier: string
+  ref_id: string
+  item: string
+  src: string
+  dst: string
+  concluded: boolean
+  weight_bearing: boolean
+  weight_reasons: string[]
+  scopes: ReviewScope[]
+  missing_scopes: string[]
+  required: 'two_scopes_with_structural' | 'single_scope'
+}
+
+export interface ReviewableData {
+  blind: boolean
+  by_seat: Record<string, ReviewableTask[]>
+}
+
+export interface ActorAssignment {
   actor_id: string
   expert_type: string
   domain: string
   specialties: string[]
   active: boolean
+  profile_version?: number
+}
+
+export interface BoardAssignment extends ActorAssignment {
   profile_version: number
 }
 
@@ -697,8 +679,8 @@ export interface Dataset {
   framework: Framework
   candidates: Candidate[]
   docs: Doc[]
-  reviews: Review[]
   judgment: Judgment
+  reviewable: ReviewableData
   evidence: EvidenceData
   board: BoardData
   /** 旧发布产物可能缺 flow.json；页面显示可重建提示而不是整页失败 */

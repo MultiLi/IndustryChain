@@ -492,6 +492,8 @@ class ReadTools(_McpEnv):
         _, payload = self._tool("studio_goals", {"seat": "technical"})
         data = payload["data"]
         self.assertEqual(data["interface"], "mcp")
+        self.assertEqual(data["allowed_seats"], ["technical", "research", "macro"])
+        self.assertEqual(data["actor_id"], "tester")
         self.assertTrue(data["goals"])
         for goal in data["goals"]:
             self.assertTrue(goal["commands"], goal["goal_id"])
@@ -890,10 +892,71 @@ class ServeSameServer(_McpEnv):
     def test_frontend_ping_and_mcp_on_same_port(self):
         status, data, _ = self._request("GET", "/api/ping")
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(data.decode())["mode"], "local")
+        ping = json.loads(data.decode())
+        self.assertEqual(ping["mode"], "local")
+        self.assertTrue(ping["mcp"])
+        self.assertTrue(ping["write_requires_token"])
         status, body = self._rpc("ping")
         self.assertEqual(status, 200)
         self.assertEqual(body["result"], {})
+
+    def test_ping_reports_mcp_disabled_and_legacy_write_endpoints_are_gone(self):
+        # 旧前端写接口直接调用 content.*、无认证自报 actor；已移除，所有写只走 /mcp。
+        for path, payload in (
+            ("/api/verify", {"edge_id": "E001", "actor": "local-editor", "seat": "research",
+                             "decision": "hold", "reviewer": "local-editor"}),
+            ("/api/review", {"ref_id": "E001", "actor": "local-editor", "seat": "research"}),
+        ):
+            status, body, _ = self._request(
+                "POST", path,
+                body=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            self.assertEqual(status, 404, (path, body))
+            data = json.loads(body.decode("utf-8"))
+            self.assertFalse(data["ok"])
+            self.assertIn("/mcp", data["error"])
+
+    def test_frontend_human_write_uses_same_mcp_bearer_and_actor_binding(self):
+        # 人的写入没有独立后端：同一 /mcp 工具 + Bearer 凭证；
+        # 缺 token 401，凭证 principal 绑定 actor_id，表单不再自报 actor。
+        before = tables.read_table("nodes")
+        status, body, headers = self._request(
+            "POST", "/mcp",
+            body=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                             "params": {"name": "studio_set", "arguments": {
+                                 "table": "nodes", "row_id": "asml",
+                                 "values": {"note": "x"}, "seat": "research",
+                                 "actor": "local-editor"}}}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(status, 401, body)
+        self.assertIn("www-authenticate", headers)
+        self.assertEqual(tables.read_table("nodes"), before)
+
+        # 带有效凭证但传未知参数 actor（旧表单字段）→ 严格 schema 拒绝，不会自报身份。
+        status, body = self._rpc("tools/call", {
+            "name": "studio_set",
+            "arguments": {"table": "nodes", "row_id": "asml", "values": {"note": "x"},
+                          "seat": "research", "actor": "local-editor"},
+        })
+        self.assertEqual(status, 200)
+        self.assertIn("error", body)
+        self.assertEqual(body["error"]["code"], -32602)
+        self.assertEqual(tables.read_table("nodes"), before)
+
+        # 同一凭证 + 工具正常写回：principal=tester 必须是测试 actor（tester 有 research 指派）。
+        result, payload = self._tool("studio_set", {
+            "table": "nodes", "row_id": "asml", "values": {"note": "来自前端的写入"},
+            "seat": "research",
+        })
+        self.assertFalse(result["isError"])
+        self.assertTrue(payload["data"]["published"])
+        row = next(r for r in tables.read_table("nodes") if r["id"] == "asml")
+        self.assertEqual(row["note"], "来自前端的写入")
+        action = tables.read_table("actor_actions")[-1]
+        self.assertEqual(action["actor_id"], "tester")
+        self.assertEqual(action["action"], "set")
 
 
 class ServiceSemantics(_McpEnv):

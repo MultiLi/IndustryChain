@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from .. import config, flowboard, graphops, judgment, store, tables
+from .. import config, flowboard, graphops, judgment, seats, store, tables
 
 
 def _dump(name: str, payload) -> None:
@@ -58,6 +58,13 @@ def run(ctx) -> dict:
     raw["_queue"] = queue_raw
     review_view = judgment.projection(raw)
     evidence = review_view["evidence"]
+    # 前端主包只需要汇总与证据覆盖；逐条 target 的原 verdict / 核验人 / 摘录
+    # 不进入主 JSON，避免盲态复核页面顺手加载原判断。复核任务另走盲态投影
+    # `reviewable.json`（与 MCP `studio_reviewable` 同源）。
+    judgment_summary = {
+        "summary": review_view["summary"],
+        "evidence": evidence,
+    }
 
     _dump("nodes", nodes)
     _dump("edges", edges)
@@ -69,8 +76,14 @@ def run(ctx) -> dict:
     _dump("predictions", predictions)
     _dump("assumptions", assumptions)
     _dump("state_vars", state_vars)
-    _dump("reviews", reviews)
-    _dump("judgment", review_view)
+    _dump("judgment", judgment_summary)
+    _dump("reviewable", {
+        "blind": True,
+        "by_seat": {
+            seat: judgment.for_reviewable(review_view, seat)
+            for seat in seats.content_seats()
+        },
+    })
     # 协作看板：按 (domain, expert_type, specialty) 的目标切片与质量指标。
     # 复用同一份 desk.goals/workboard 计算，不在前端另造口径；actor 文件缺失时
     # 仍导出空指派与待办缺口（页面可查，不假装有人已上岗）。

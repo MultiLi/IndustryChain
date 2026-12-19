@@ -41,7 +41,9 @@ M×N 份权限表；`ic/actors.py` 在每次写回时解析运行期指派并校
   `technical` 指派必须至少一个领域 `specialties`，其他类型可空；所有专长都必须属于当前领域包。
 - **MCP 入口**：已认证凭证的 `principal` 就是 `actor_id`；凭证 `seats` 是席位上限，服务端写工具
   再按 actor 指派的 `expert_type/domain/specialties` 校验（`ic/studio.py` → `ic/content.py`）。
-- **CLI/前端本地入口**：无认证，`--actor`/`IC_ACTOR` 或表单里的 actor 是显式自报标识；同样必须
+- **前端与 MCP 入口**：前端在页面右上角绑定 Studio MCP 凭证后经同一 `/mcp` 调用 `studio_*`，
+  凭证 `principal` 绑定为 `actor_id`，表单不再自报 actor/reviewer；读页面无需凭证但不可写。
+- **CLI 兼容入口**：`python3 -m ic.desk` 无认证，`--actor`/`IC_ACTOR` 是显式自报标识；同样必须
   在控制面登记，否则拒绝。身份只用于防误用与追溯，不是安全边界。
 - **专长选择**：指派只有一个专长时自动选中；多个专长时必须显式给 `specialty`
   （`technical` 的 `scope=technical` 仍要求显式领域专长）；不猜、不默认第一个。

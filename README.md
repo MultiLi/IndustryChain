@@ -44,13 +44,16 @@ python3 -m ic.desk actors list --json              # 当前数据根的 actor �
 python3 -m ic.desk status --json                   # 统一判断投影：核验进度、复核欠账、空列缺口
 python3 -m ic.desk board --json                    # 按领域 × 专家类型 × 专长看目标与质量
 python3 -m ic.desk goals --json --group-by slice   # 各切片目标、实时缺口与完成判据
-make preview                                       # prod 本地服务：前端 + MCP 同一服务端（默认 127.0.0.1:8787）
+make preview                                       # prod 本地服务：前端 + MCP 同一服务端（默认 127.0.0.1:8787；前端绑定 MCP 凭证后写回）
 make ci                                            # hermetic 全量门禁，不触碰真实数据
 ```
 
-前端与 MCP（`POST /mcp`，Streamable HTTP）是 Studio 服务端的两个交界面，共用 `ic/studio.py`
-应用层与 `ic/content.py` 写回规则；MCP 凭证、工具清单与示例见 [docs/MCP.md](docs/MCP.md)。
-内容席位通过 skill 编排 `studio_*` MCP 工具，不再以 CLI/直接改库作为对外工作面。
+前端与 MCP（`POST /mcp`，Streamable HTTP）是 Studio 服务端的两个交界面：读页面无需凭证，
+贡献者在页面右上角「绑定凭证」粘贴 Studio MCP token 后也经 `/mcp` 调用 `studio_*`，与 agent
+共用 `ic/studio.py` 应用层、写锁与 `ic/content.py` 写回规则（未绑定或 MCP 未启用时只读）；
+旧的 `/api/verify`、`/api/review` 无认证写接口已移除。MCP 凭证、工具清单与示例见
+[docs/MCP.md](docs/MCP.md)。内容席位通过 skill 编排 `studio_*` MCP 工具（或前端已提供的
+capture/verify/review 表单），不再以 CLI/直接改库作为对外工作面。
 MCP 凭证的 `principal` 就是运行期 `actor_id`：凭证授予的席位、领域 `work/actors.json`
 里的 `(expert_type, domain, specialties[], active)` 指派与专家×职责矩阵三者取交集；
 每次写回落 `actor_actions` 记录 profile 版本，复核人不得是原结论作者。运行期控制面在数据根内，
@@ -105,4 +108,5 @@ git 里只有代码与契约：`data/`、`derived/`、`raw/` 等策展数据与�
 - **领域事实留在领域包**：仓库入口文档与内核只描述引擎；具体产业名称、词表与检索来源只在 `domains/<domain>/`。
 - **能力之间不横向引用**：依赖只经 `capabilities.toml` 声明。
 - **无核验不升级**：`promote` 必须锚定 `raw/` 原件与逐字原文摘录；复核只追加、不覆盖。
-- **两交界面**：前端与 MCP 都由 Studio 服务端承载、共用同一应用层；MCP 按凭证绑定主体与席位。
+- **两交界面**：前端与 MCP 都由 Studio 服务端承载、共用同一应用层；读页面无需凭证，写入在
+  前端绑定 MCP 凭证后经 `/mcp`，与 agent 共用凭证绑定的 principal、写锁与 `published`/`publish_error` 语义。
