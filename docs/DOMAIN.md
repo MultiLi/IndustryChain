@@ -29,7 +29,7 @@ domains/
 | `framework.buckets` | `core_evidence`/`shadow_evidence` 证据分桶、`non_flow_types` 非流边类型、`hard_relations`/`soft_relations` 关系分类、`sole_roles` 唯一来源角色、`single_point_threshold` |
 | `framework.hints.layer_to_kind` | 候选能力起草时的 layer → kind 提示 |
 | `framework.rules` / `pipeline` / `principle` / `field_notes` / `subst_meaning` | 框架页、工作台与报告的说明与口径 |
-| `responsibilities.json` | 判断槽位 → 全局专家类型 + competency、`specialties` 列表、核验层归属；可写表/字段/条件覆盖由 `ic/seats.py` 校验。专家类型本身在全局 `experts/`，见 [EXPERTS.md](EXPERTS.md)。大模型+算力专家沿用既有 `technical` 与既有专长，不在此新增角色/专长 |
+| `responsibilities.json` | 判断槽位 → 全局专家类型 + competency、`specialties` 列表、核验层归属；可写表/字段/条件覆盖由 `ic/seats.py` 校验。专家类型本身在全局 `experts/`，见 [EXPERTS.md](EXPERTS.md) |
 | `playbooks/<type>.md` / `sources.toml` | 可选的领域战术与检索来源；`ic/domain.py` 校验未知类型、过短正文、非法来源字段/URL/专长；`agent` 清单给出全局+领域路径及适用来源 |
 | `seed.json` | 该领域的最小自洽合成样本，供沙盒预览与一致性测试 |
 

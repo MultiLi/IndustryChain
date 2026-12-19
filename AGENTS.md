@@ -34,8 +34,6 @@
 | `research` 行研专家 | 公司节点、`edges` 公司关系、`shadow_edges`、`status_log`；`capability_holders` 判断字段（含 `role`/`share`/`share_basis`/核验）；全层 `verifiability`；`state_vars` 的 `price`/`capex`；`tier_basis=holder`/`company` 的预测／假设；`holder`/`company` 层核验；`evidence` 复核 | 不写能力依赖技术字段、`buffers`；不改代码与口径 |
 | `macro` 宏观研究者 | 只做 `review --scope structural` 与口径建议 | 不写任何判断字段；不做 `evidence`/`technical` 复核；不改派生规则 |
 
-大模型+算力专家就是常规 `technical` 技术专家的一种方向/身份，**不新增专家类型、席位、专长或枚举**：仍按 `technical` 权限与现有领域专长（如 `model`、`cloud`、`system`、`memory`、`interconnect`、`thermal_power`、`utility` 等）上岗；领域战术见 `domains/ai-compute/playbooks/technical.md`。
-
 两席共写：`state_vars.var=inventory` 与 `tier=state` 的预测／假设。`source_expect`、`note` 是
 技术／行研可补的公共注释（宏观不写）。`evidence` 等级与 `verify_by` 随核验席；登记类记录随登记席。
 一手核对不是独立席位：技术／行研可兼任 `review --scope evidence`，原字段主负责落库。
@@ -83,6 +81,15 @@ MCP 凭证的 `principal` 即运行期 `actor_id`，还必须在当前环境 `wo
   每次写回落 `actor_actions`（actor + profile 版本）。架构/运维管理指派，内容席位不改控制面。
 - 全局 `experts/` 不含领域事实；领域战术与检索来源在 `domains/<domain>/playbooks/`、`sources.toml`（可缺省回退全局）。
 - 改口径或领域包时同步 `docs/COLLAB.md`、[docs/DOMAIN.md](docs/DOMAIN.md)、[docs/EXPERTS.md](docs/EXPERTS.md)、`domains/<domain>/` 与测试；改专家类型时同步 `experts/` 与版本钉住。
+
+### 新增角色/专长先判层级
+
+按 [docs/EXPERTS.md](docs/EXPERTS.md)「新增不同类角色」先定层级，只改该层允许的文件：
+
+- **领域角色/方向**（如 `technical` 的大模型+算力方向）：只扩 `domains/<domain>/playbooks/<type>.md` 角色内容；不改 `experts/`、领域 `enums/responsibilities/framework/pack/sources`、文档/skill/测试/代码。
+- **领域专长**（`specialties`/`layer`）：只改领域包词表、职责、标签与对应文档/测试；不动全局 `experts/` 与 registry 版本。
+- **全局专家类型/席位**：才新增 `experts/<type>/profile.toml` + `playbook.md`，登记 `registry.toml` 并升 `version`，同步所有领域职责 pin/槽位与文档/测试。
+- **运行期 actor 指派**：只改数据根 `work/actors.json`（`ic.desk actors`），不入 git。
 
 ### 开发与交付闭环
 
