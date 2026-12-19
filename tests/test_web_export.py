@@ -159,6 +159,17 @@ class PendingCounts(unittest.TestCase):
             for rows in ledger.values():
                 self.assertIsInstance(rows, list)
 
+            # 状态观测分组：与 MCP studio_state 同源，带同口径多值标记。
+            state_groups = json.loads(
+                (root / "web-public" / config.DATA_DIR / "state_groups.json")
+                .read_text(encoding="utf-8")
+            )
+            self.assertEqual(len(state_groups), 1)
+            self.assertEqual(state_groups[0]["target_id"], "hbm")
+            self.assertEqual(state_groups[0]["var"], "capacity")
+            self.assertEqual(state_groups[0]["basis"], "wafer_starts")
+            self.assertFalse(state_groups[0]["multi_valued"])
+
 
 if __name__ == "__main__":
     unittest.main()

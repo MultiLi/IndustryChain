@@ -181,6 +181,7 @@ sessionStorage，关闭标签页失效）。未绑定、token 无效或 MCP 未�
 | `studio_records` | 只读分页查询任意工作台表，支持行内子串查询（读者浏览内容） |
 | `studio_raw_list` | raw 凭证元信息（不含本地路径、不读全文） |
 | `studio_raw_text` | 按 `raw_id` 分页读取哈希校验后的可比对文本 |
+| `studio_docs` | 人读文档库：留空列出 `docs/*.md` 元信息（含 `body_length`），传 `doc_id` 返回该篇完整正文；与前端深度文章共用 `ic.doclib` 同一解析/排序 |
 
 **写工具（凭证需被授予对应 `seat`）**
 

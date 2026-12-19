@@ -401,6 +401,16 @@ export interface LedgerData {
   fin_quarterly: LedgerRow[]
 }
 
+/** 状态观测按 (target, var, basis) 分组的同口径投影；multi_valued=同口径多值冲突。 */
+export interface StateGroup {
+  target_id: string
+  var: string
+  basis: string
+  count: number
+  multi_valued: boolean
+  rows: StateVar[]
+}
+
 export interface ActorAssignment {
   actor_id: string
   expert_type: string
@@ -693,6 +703,7 @@ export interface Dataset {
   judgment: Judgment
   reviewable: ReviewableData
   ledger: LedgerData
+  stateGroups: StateGroup[]
   evidence: EvidenceData
   board: BoardData
   /** 旧发布产物可能缺 flow.json；页面显示可重建提示而不是整页失败 */

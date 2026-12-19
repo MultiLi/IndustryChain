@@ -1,7 +1,7 @@
 import type {
   Assumption, BoardData, Candidate, Capability, CapabilityEdge, Dataset, Doc, Edge, EvidenceData,
   FlowData, Framework, Holder, Judgment, LedgerData, Meta, Node, Prediction, QueueRow,
-  ReviewableData,
+  ReviewableData, StateGroup,
   ShadowEdge, StateVar,
 } from './types'
 
@@ -24,8 +24,8 @@ async function getJsonOr<T>(name: string, fallback: T): Promise<T> {
 
 export async function loadDataset(): Promise<Dataset> {
   const [nodes, edges, shadow, queue, capabilities, capabilityEdges, holders, meta, framework,
-    candidates, docs, judgment, reviewable, ledger, evidence, stateVars, predictions, assumptions,
-    board, flow] =
+    candidates, docs, judgment, reviewable, ledger, stateGroups, evidence, stateVars, predictions,
+    assumptions, board, flow] =
   await Promise.all([
     getJson<Node[]>('nodes'),
     getJson<Edge[]>('edges'),
@@ -44,6 +44,7 @@ export async function loadDataset(): Promise<Dataset> {
     getJsonOr<LedgerData>('ledger', {
       actor_actions: [], amendments: [], status_log: [], buffers: [], fin_quarterly: [],
     }),
+    getJsonOr<StateGroup[]>('state_groups', []),
     // 原始凭证快照允许缺失：尚未导出过 evidence.json 的旧产物不该让整页加载失败。
     getJsonOr<EvidenceData>('evidence', { raws: [], links: [] }),
     getJsonOr<StateVar[]>('state_vars', []),
@@ -76,7 +77,8 @@ export async function loadDataset(): Promise<Dataset> {
   ])
   return {
     nodes, edges, shadow, queue, capabilities, capabilityEdges, holders, meta, framework, candidates,
-    docs, judgment, reviewable, ledger, evidence, stateVars, predictions, assumptions, board, flow,
+    docs, judgment, reviewable, ledger, stateGroups, evidence, stateVars, predictions, assumptions,
+    board, flow,
   }
 }
 

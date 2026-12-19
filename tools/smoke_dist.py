@@ -33,7 +33,7 @@ REQUIRED_DATA = [
     "capabilities.json", "capability_edges.json", "holders.json",
     "predictions.json", "assumptions.json", "state_vars.json", "framework.json",
     "candidates.json", "docs.json", "judgment.json", "reviewable.json", "ledger.json",
-    "evidence.json", "meta.json",
+    "state_groups.json", "evidence.json", "meta.json",
 ]
 
 failures: list[str] = []
