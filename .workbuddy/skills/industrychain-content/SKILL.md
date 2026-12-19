@@ -21,7 +21,8 @@ agent_created: true
   自报（服务端默认用已认证 principal）。未绑定、token 无效或 MCP 未启用时保持只读。
   当前页面可直接完成 `studio_capture`（原始凭证页/核验详情）、`studio_verify`（promote/reject/hold，
   以及修订已有 promote 结论的 `revise`，须附新 raw 与逐字摘录）、`studio_review`（复核页）、
-  `studio_decide`（候选能力页，技术专家）与 `studio_publish`（顶栏「重建发布」）；
+  `studio_decide`（候选能力页，技术专家）、`studio_set`/`studio_append`/`studio_add`/`studio_amend`
+  （核验 → 写入表单，按服务端 manifest/framework 真源生成表单）与 `studio_publish`（顶栏「重建发布」）；
   其余工具可经「工作台 → MCP 工具台」调用（绑定凭证后读取服务端 `tools/list`，按 schema 模板调用
   全部 `studio_*`，含 `set`/`append`/`append_batch`/`add`/`amend`/`verify_batch` 与只读诊断），
   与 agent 走同一 `/mcp`、同一 principal 与权限语义；常用动作优先使用专用表单。
