@@ -1,6 +1,7 @@
 import type {
   Assumption, BoardData, Candidate, Capability, CapabilityEdge, Dataset, Doc, Edge, EvidenceData,
-  Framework, Holder, Judgment, Meta, Node, Prediction, QueueRow, Review, ShadowEdge, StateVar,
+  FlowData, Framework, Holder, Judgment, Meta, Node, Prediction, QueueRow, Review, ShadowEdge,
+  StateVar,
 } from './types'
 
 const base = import.meta.env.BASE_URL
@@ -22,7 +23,7 @@ async function getJsonOr<T>(name: string, fallback: T): Promise<T> {
 
 export async function loadDataset(): Promise<Dataset> {
   const [nodes, edges, shadow, queue, capabilities, capabilityEdges, holders, meta, framework,
-    candidates, docs, reviews, judgment, evidence, stateVars, predictions, assumptions, board] =
+    candidates, docs, reviews, judgment, evidence, stateVars, predictions, assumptions, board, flow] =
   await Promise.all([
     getJson<Node[]>('nodes'),
     getJson<Edge[]>('edges'),
@@ -64,10 +65,12 @@ export async function loadDataset(): Promise<Dataset> {
       },
       unattributed: {},
     }),
+    // 状态大盘导出允许缺失：旧产物没有 flow.json 时页面给重建提示，不拖垮整页。
+    getJsonOr<FlowData | null>('flow', null),
   ])
   return {
     nodes, edges, shadow, queue, capabilities, capabilityEdges, holders, meta, framework, candidates,
-    docs, reviews, judgment, evidence, stateVars, predictions, assumptions, board,
+    docs, reviews, judgment, evidence, stateVars, predictions, assumptions, board, flow,
   }
 }
 
