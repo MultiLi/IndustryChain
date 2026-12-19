@@ -51,7 +51,7 @@ export default function CaptureForm({
     return (
       <div className="note-box warn">
         <strong>写入通道未启用</strong>
-        <span>当前 Studio 服务端未配置 MCP 凭证，页面仅可阅读；启用后可在本页捕获原始凭证。</span>
+        <span>当前 Studio 服务端未配置写入凭证，页面仅可阅读；启用后可在本页捕获原始凭证。</span>
       </div>
     )
   }
@@ -60,8 +60,8 @@ export default function CaptureForm({
       <div className="note-box warn">
         <strong>绑定凭证后可在页面捕获原文</strong>
         <span>
-          捕获、核验与复核共用同一 Studio MCP 凭证；绑定后以你的 principal 记入审计。
-          也可以由 agent 经 MCP <code>studio_capture</code> 捕获。
+          捕获、核验与复核共用同一 Studio 写入凭证；绑定后以你的身份记入审计。
+          也可以由 agent 捕获同一类原件。
         </span>
         <button className="btn sm" onClick={onNeedCredential}>绑定凭证</button>
       </div>

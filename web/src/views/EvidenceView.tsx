@@ -202,8 +202,8 @@ export default function EvidenceView({
         <div className="note-box warn">
           <strong>还没有原始凭证</strong>
           <span>
-            <code>raw/</code> 目前是空的。在上方绑定 Studio MCP 凭证后填入原文 URL 或服务主机
-            本地路径即可捕获为不可变原件；也可由 agent 经 MCP <code>studio_capture</code> 捕获。
+            <code>raw/</code> 目前是空的。在上方绑定 Studio 写入凭证后填入原文 URL 或服务主机
+            本地路径即可捕获为不可变原件；也可由 agent 捕获同一类原件。
             核验时引用返回的 <code>raw_id</code> 提交 promote。
           </span>
         </div>
@@ -233,7 +233,7 @@ export default function EvidenceView({
         <span>
           每条 raw 是 <code>capture</code> 落地的不可变原件（内容哈希寻址）；页面展示元信息、原件抽取的纯文本，
           以及哪些判断的 promote 引用了它。原件只读：被改动会在这里标红失效。新增凭证可直接用上方
-          「捕获为 raw 原件」（与 MCP <code>studio_capture</code> 同一工具与凭证身份），本页不编辑已捕获原件。
+          「捕获为 raw 原件」（与 agent 共用同一写入权限与身份），本页不编辑已捕获原件。
         </span>
       </div>
 
@@ -480,7 +480,7 @@ export default function EvidenceView({
               {currentLinks.length === 0 ? (
                 <p className="hint">
                   这条原件尚未绑定任何 promote。capture 只是把原文落盘；只有{' '}
-                  <code>studio_verify</code>（网页核验表单或 MCP）以 <code>decision=promote</code> 引用{' '}
+                  核验表单以「晋升」结论引用{' '}
                   <code>{current.id}</code> 成功写回后，才会在这里出现引用它的判断与摘录。
                 </p>
               ) : (

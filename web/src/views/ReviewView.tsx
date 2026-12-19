@@ -135,12 +135,12 @@ export default function ReviewView({
 
   const submit = async (t: ReviewableTask) => {
     if (!mcpEnabled) {
-      setResult({ error: '当前服务端未启用 MCP 凭证，无法提交复核。' })
+      setResult({ error: '当前服务端未启用写入凭证，无法提交复核。' })
       return
     }
     if (!identity) {
       onNeedCredential()
-      setResult({ error: '未绑定 Studio MCP 凭证，请先绑定后再提交复核。', code: 'NO_TOKEN' })
+      setResult({ error: '未绑定 Studio 写入凭证，请先绑定后再提交复核。', code: 'NO_TOKEN' })
       return
     }
     if (!activeAssignment) {
@@ -241,16 +241,16 @@ export default function ReviewView({
       </div>
 
       {!local && (
-        <p className="hint">当前为只读静态版本：可查盲态任务；提交复核需在本地 Studio 服务并绑定 MCP 凭证。</p>
+        <p className="hint">当前为只读静态版本：可查盲态任务；提交复核需在本地 Studio 服务并绑定写入凭证。</p>
       )}
       {local && !mcpEnabled && (
-        <p className="hint">本地服务未启用 MCP 凭证（mcp/auth.json），当前只读，不能提交复核。</p>
+        <p className="hint">本地服务未启用写入凭证，当前只读，不能提交复核。</p>
       )}
       {local && mcpEnabled && !identity && (
         <div className="note-box warn">
           <strong>只读查看盲态任务</strong>
           <span>
-            提交复核需要绑定 Studio MCP 凭证（右上角「绑定凭证」）。凭证决定 principal 与可写席位，
+            提交复核需要绑定 Studio 写入凭证（右上角「绑定凭证」）。凭证决定当前身份与可写席位，
             服务端再校验运行期 actor 指派与 scope 资格；不再由表单自报 actor / reviewer。
           </span>
           <button className="btn sm" onClick={onNeedCredential}>绑定凭证</button>
@@ -443,9 +443,9 @@ export default function ReviewView({
                                 <strong>当前不可提交</strong>
                                 <span>
                                   {!mcpEnabled
-                                    ? '服务端未启用 MCP 凭证，页面只读。'
+                                    ? '服务端未启用写入凭证，页面只读。'
                                     : !identity
-                                      ? '请先绑定 Studio MCP 凭证。'
+                                      ? '请先绑定 Studio 写入凭证。'
                                       : `当前凭证/actor 没有 ${seatName(seat)} 的 active 写指派；请切换到你有资格的席位，或绑定对应凭证。`}
                                 </span>
                                 {local && mcpEnabled && !identity && (
