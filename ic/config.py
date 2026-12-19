@@ -251,6 +251,11 @@ def prod_write_allowed() -> bool:
     return os.environ.get("IC_ALLOW_PROD_WRITE", "").strip() in ("1", "true", "yes")
 
 
+class ProdReadOnlyError(SystemExit):
+    """prod 策展区只读守卫触发。继承 SystemExit 以保持 CLI 的非零退出语义；
+    MCP/StudioService 捕获后映射为独立 ENV_READONLY 错误码，不混同为内容规则拒绝。"""
+
+
 def assert_writable(path: Path) -> None:
     """写数据前的守卫：prod 策展区默认只读。
 
@@ -270,7 +275,7 @@ def assert_writable(path: Path) -> None:
             resolved.relative_to(root.resolve())
         except ValueError:
             continue
-        raise SystemExit(
+        raise ProdReadOnlyError(
             f"prod 策展数据只读，拒绝写入：{path}\n"
             f"  原因：prod 的 data/ fin/ work/ docs/ 是判断资产，仓外数据没有版本历史，覆盖即丢失。\n"
             f"  写判断请用 IC_ENV=prod IC_ALLOW_PROD_WRITE=1（先 make backup ENV=prod）；\n"

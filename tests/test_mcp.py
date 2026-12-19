@@ -990,6 +990,13 @@ class ServeSameServer(_McpEnv):
 
 
 class ServiceSemantics(_McpEnv):
+    def test_prod_readonly_guard_maps_to_env_readonly_code(self):
+        # prod 只读守卫不是内容规则错误：必须给稳定独立码，agent 才知道是环境拒绝而非内容被拒。
+        with self.assertRaises(StudioError) as ctx:
+            studio._translate(lambda: (_ for _ in ()).throw(
+                config.ProdReadOnlyError("prod 策展数据只读")))
+        self.assertEqual(ctx.exception.code, "ENV_READONLY")
+
     def test_publish_failure_does_not_fail_successful_write(self):
         def failing_publish(_svc):
             raise StudioError("PUBLISH_FAILED", "web.export 失败")

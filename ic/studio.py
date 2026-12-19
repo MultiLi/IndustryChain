@@ -108,6 +108,8 @@ def _translate(fn):
         raise StudioError("SEAT_DENIED", str(e)) from e
     except raw_evidence.RawError as e:
         raise StudioError("RAW_REJECTED", str(e)) from e
+    except config.ProdReadOnlyError as e:
+        raise StudioError("ENV_READONLY", str(e)) from e
     except SystemExit as e:
         raise StudioError("CONTENT_REJECTED", str(e)) from e
 
