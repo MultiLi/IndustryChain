@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { label } from '../types'
-import type { Dataset, StateVar } from '../types'
+import type { Dataset, StateGroup, StateVar } from '../types'
 import {
   assumptionSearchText, buildRefNames, predictionSearchText, stateVarSearchText,
 } from '../tech'
@@ -64,6 +64,16 @@ export default function ObservationsView({
   }, [data, fw])
 
   const kw = q.trim().toLowerCase()
+  const conflictsByTarget = useMemo(() => {
+    const m = new Map<string, StateGroup[]>()
+    for (const sg of data.stateGroups ?? []) {
+      if (!sg.multi_valued) continue
+      const arr = m.get(sg.target_id) ?? []
+      arr.push(sg)
+      m.set(sg.target_id, arr)
+    }
+    return m
+  }, [data.stateGroups])
   const totalCapVars = data.stateVars.filter((v) => v.target_type === 'capability').length
   const totalNodeVars = data.stateVars.filter((v) => v.target_type === 'node').length
 
@@ -167,6 +177,24 @@ export default function ObservationsView({
                     </button>
                   )}
                 </header>
+                {(() => {
+                  const conflicts = (conflictsByTarget.get(g.id) ?? [])
+                    .filter((sg) => sg.rows.some((r) => r.target_type === g.type))
+                  if (conflicts.length === 0) return null
+                  return (
+                    <div className="note-box warn obs-conflict">
+                      <strong>同口径多值冲突（{conflicts.length} 组，待判不自动合并）</strong>
+                      {conflicts.map((sg) => (
+                        <span key={`${sg.var}:${sg.basis}`} className="obs-conflict-item">
+                          {label(fw, 'state_var', sg.var) || sg.var} · 口径{' '}
+                          <code>{sg.basis || '（未登记）'}</code>：
+                          {sg.rows.map((r) => `${r.value}${r.unit || ''}`).join(' / ')}
+                          <em>（同口径多值，不能相加或平均，待所属席位判定或修订）</em>
+                        </span>
+                      ))}
+                    </div>
+                  )
+                })()}
                 <div className="obs-rows">
                   {g.vars.map((v) => (
                     <StateVarRow key={v.id} v={v} fw={fw} />

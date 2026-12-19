@@ -29,74 +29,21 @@
 """
 from __future__ import annotations
 
-from .. import config, registry, store
+from .. import config, doclib, registry, store
 
-# frontmatter 里认得的字段。未知字段不报错也不导出：
-# 静默丢弃会让作者以为写进去了，页面却没有——但报错会拦住合法的自由备注。
-KNOWN_KEYS = ("title", "category", "summary", "updated", "order", "source")
-DEFAULT_CATEGORY = "未分类"
-DEFAULT_ORDER = 999
-
-
-def _parse(text: str) -> tuple[dict[str, str], str]:
-    """拆出 frontmatter 与正文。格式不合法时整段当正文，不抛异常。
-
-    用 `split("\\n")` 而非 `splitlines()`：后者会丢掉行尾换行，拼回去的正文
-    就不是作者写的那份原文了。文档的全部价值是"这是人写的"，解析器只允许拆头。
-    """
-    lines = text.split("\n")
-    if lines[0].strip() != "---":
-        return {}, text
-    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
-    if end is None:
-        return {}, text
-    meta: dict[str, str] = {}
-    for line in lines[1:end]:
-        if not line.strip() or ":" not in line:
-            continue
-        k, _, v = line.partition(":")
-        k = k.strip()
-        if k in KNOWN_KEYS:
-            meta[k] = v.strip()
-    return meta, "\n".join(lines[end + 1:]).lstrip("\n")
-
-
-def _title(meta: dict[str, str], body: str, fallback: str) -> str:
-    if meta.get("title"):
-        return meta["title"]
-    for line in body.splitlines():
-        if line.startswith("# "):
-            return line[2:].strip()
-    return fallback
-
-
-def _order(meta: dict[str, str]) -> int:
-    try:
-        return int(meta.get("order", ""))
-    except ValueError:
-        return DEFAULT_ORDER
+# 兼容既有测试与外部引用：frontmatter 解析唯一实现在 ic.doclib，docs.export 与
+# MCP studio_docs 共用同一份解析/排序；这里只重导出名字，不另留一份逻辑。
+KNOWN_KEYS = doclib.KNOWN_KEYS
+DEFAULT_CATEGORY = doclib.DEFAULT_CATEGORY
+DEFAULT_ORDER = doclib.DEFAULT_ORDER
+_parse = doclib._parse
+_title = doclib._title
+_order = doclib._order
 
 
 def run(ctx) -> dict:
     root = registry.artifact_path("docs.library")
-    files = store.list_files(root, "*.md")
-    docs = []
-    for path in files:
-        meta, body = _parse(store.read_text(path))
-        doc_id = path.stem
-        docs.append({
-            "id": doc_id,
-            "file": path.name,
-            "title": _title(meta, body, doc_id),
-            "category": meta.get("category") or DEFAULT_CATEGORY,
-            "summary": meta.get("summary", ""),
-            "updated": meta.get("updated", ""),
-            "source": meta.get("source", ""),
-            "order": _order(meta),
-            "body": body,
-        })
-
-    docs.sort(key=lambda d: (d["category"], d["order"], d["id"]))
+    docs = doclib.load_docs(root)
     store.write_json(config.WEB_PUBLIC / config.DATA_DIR / "docs.json", docs)
 
     if not docs:

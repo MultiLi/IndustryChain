@@ -315,6 +315,23 @@ class StudioService:
             out["available_targets"] = content.state_targets()
         return out
 
+    def docs(self, doc_id: str = "") -> dict:
+        """人读文档库：与 `docs.export` 共用 ic.doclib 的解析与排序。纯读。"""
+        from . import doclib
+
+        docs = doclib.load_docs()
+        did = str(doc_id or "").strip()
+        if did:
+            hit = next((d for d in docs if d["id"] == did), None)
+            if hit is None:
+                raise StudioError("NOT_FOUND", f"未找到文档 {did!r}")
+            return {"doc": hit}
+        items = [
+            {**{k: v for k, v in d.items() if k != "body"}, "body_length": len(d["body"])}
+            for d in docs
+        ]
+        return {"total": len(items), "items": items}
+
     def guide(self, key: str = "") -> dict:
         k = str(key or "").strip()
         notes = tables.framework().get("field_notes", {})

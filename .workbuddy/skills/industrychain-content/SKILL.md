@@ -34,7 +34,7 @@ agent_created: true
   `studio_board`），再决定动作。工具返回统一结构化信封
   `{ok, tool, data}` / `{ok:false, tool, error:{code, message}}`；不要解析给人看的文本。
 - **内容贡献者同时是读者**：任意有效凭证都可以调用只读工具（`studio_status`、`studio_records`、
-  `studio_show`、`studio_state`、`studio_guide`、`studio_raw_list`、`studio_raw_text` 等）
+  `studio_show`、`studio_state`、`studio_guide`、`studio_raw_list`、`studio_raw_text`、`studio_docs` 等）
   查看知识；写动作另按凭证授予的席位与域模型归属校验。
 - **运行期 actor 指派**：MCP 凭证的 `principal` 就是 `actor_id`；它必须在当前环境数据根的
   `work/actors.json` 中有 active 的 `(expert_type, domain, specialties[], active)` 指派。
@@ -96,6 +96,7 @@ agent_created: true
 | `studio_guide` | 查 field_notes 或 `表.列` 的类型/枚举/依据要求/口径说明 |
 | `studio_records` | 只读分页查询工作台表（读者浏览内容也可用）；盲态复核勿查原判断行 |
 | `studio_raw_list` / `studio_raw_text` | 列出 raw 凭证元信息 / 分页读取已校验哈希的可比对文本 |
+| `studio_docs` | 列出/读取人读深度文章（`docs/*.md` 元信息与正文；与前端深度文章同源） |
 | `studio_capture` | 把 URL 或本地文件捕获为 raw 原件（技术/行研） |
 | `studio_verify` / `studio_verify_batch` | 提交核验结论（promote/reject/hold；promote 必须带 raw 与逐字摘录） |
 | `studio_review` | 追加 scope 复核意见（append-only，不覆盖原结论） |

@@ -1420,3 +1420,8 @@ button.flow-alert:hover { border-color: #484f58; background: #161d27; }
 .field-note { color: var(--dim); font-size: 11px; line-height: 1.45; }
 .write-row-preview { display: flex; flex-wrap: wrap; gap: 6px 10px; }
 .write-row-preview code { color: var(--accent); }
+
+/* ── 状态观测同口径冲突提示 ─────────────────────── */
+.obs-conflict { margin: 8px 0 4px; flex-direction: column; align-items: flex-start; gap: 4px; }
+.obs-conflict-item { font-size: 12px; line-height: 1.5; }
+.obs-conflict-item em { font-style: normal; color: var(--dim); margin-left: 4px; }

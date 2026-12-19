@@ -505,6 +505,17 @@ def tool_definitions() -> list[dict]:
             read_only=True, idempotent=True,
         ),
         _tool(
+            "studio_docs", "人读文档库",
+            "只读列出数据根 docs/*.md 的深度文章（id/title/category/summary/updated/source/"
+            "order/body_length），或传 doc_id 读取该篇元信息与完整正文。与前端深度文章共用"
+            "ic.doclib 同一份解析与排序；正文未出现在列表中，按需取单篇。纯读操作。",
+            _schema({
+                "doc_id": _s("可选：文档 id（文件名去扩展名）；留空列出全部文档元信息",
+                             default=""),
+            }),
+            read_only=True, idempotent=True,
+        ),
+        _tool(
             "studio_capture", "捕获原文原件",
             "把 URL 抓取或本地文件原样保存到 raw/，返回 raw_id。凭证需含 technical 或 "
             "research 席位；同一内容重复捕获幂等、不覆盖首次凭证。默认自动发布；"
@@ -836,6 +847,9 @@ def _call_tool(actor: Actor, name: str, args: dict) -> dict:
         offset = _i_arg(args, "offset", default=0, minimum=0, maximum=10_000_000)
         max_chars = _i_arg(args, "max_chars", default=20_000, minimum=1, maximum=100_000)
         return svc.raw_text(raw_id, offset=offset, max_chars=max_chars)
+    if name == "studio_docs":
+        _no_extra(args, ("doc_id",))
+        return svc.docs(_s_arg(args, "doc_id", default="").strip())
     if name == "studio_capture":
         _no_extra(args, ("target", "seat", "specialty", "publish"))
         return svc.capture(

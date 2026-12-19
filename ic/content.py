@@ -784,7 +784,8 @@ def amend_row(table: str, row_id: str, values: dict[str, str],
 # ------------------------------------------------------------------ 状态读回
 
 
-def state_groups(target_id: str = "", var: str = "") -> list[dict]:
+def state_groups(target_id: str = "", var: str = "",
+                 rows: list[dict] | None = None) -> list[dict]:
     """按 (目标, 变量, 口径) 归组读回状态变量。
 
     为什么不是简单列表：判读一个数之前必须先知道**它和谁可比**。
@@ -794,7 +795,8 @@ def state_groups(target_id: str = "", var: str = "") -> list[dict]:
     `multi_valued` 只说明同一口径下出现了多个不同数值（不同来源、不同时点、
     或不同统计范围），**不是结论**——它把该判的冲突摊开给人，不替人判。
     """
-    rows = [r for r in tables.read_table("state_vars")
+    source = tables.read_table("state_vars") if rows is None else rows
+    rows = [r for r in source
             if (not target_id or r["target_id"] == target_id)
             and (not var or r["var"] == var)]
     groups: dict[tuple[str, str, str], list[dict]] = {}

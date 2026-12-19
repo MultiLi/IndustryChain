@@ -103,6 +103,8 @@ principal；未绑定或 MCP 未启用时页面只读。「协作台账」子页
 - **科技观测**：`web.export` 导出的状态观测按目标能力/公司归组，每条保留指标、数值、单位、**口径 `basis`**、
   日期、证据等级与原始备注（不同口径分列、不合并、不取平均）；下方并列承重假设（含推翻条件与被盯信号）
   与可证伪预测（含判定口径、到期日与证伪条件），引用编号可点回能力档案。公司侧观测归公司目标，不改写能力判断。
+  同目标同指标同口径出现多个不同数值（`multi_valued`）时，页面用 `state_groups.json`（与 MCP `studio_state`
+  同源）显式标出「同口径多值冲突」及全部取值，提示待判/修订，不自动合并或取平均。
 - **能力档案**：每个能力由 `capabilities.spec/note`、`capability_holders`、`capability_edges` 与
   `state_vars` 实时拼成——档案页先给关键技术规格与专家解读，再给「关键技术依赖」卡（上游/下游关键技术条目、
   供给/使用方规格、不可替代性、周期、专家解读，原文摘录默认折叠可展开核对 raw 原件），挂上该能力的科技观测、
@@ -146,4 +148,7 @@ SHA-256、归档位置、原件抽取的归一化纯文本（HTML 只保留可�
 - `reviews.json`：不再作为前端导出文件（数据库 `reviews` 表与 MCP 读接口不变）。
 - `ledger.json`：协作台账明细 `{actor_actions, amendments, status_log, buffers, fin_quarterly}`，
   直接来自当前环境策展库的工作表，供「协作看板 → 协作台账」只读展示。
-- `tools/smoke_dist.py` 的产物必需数据列表已由 `reviews.json` 改为 `reviewable.json`，并新增 `ledger.json`。
+- `state_groups.json`：状态观测按 `(target_id, var, basis)` 分组的 `{target_id,var,basis,count,multi_valued,rows}`，
+  与 MCP `studio_state` 同源，供科技观测页标出同口径多值冲突。
+- `tools/smoke_dist.py` 的产物必需数据列表已由 `reviews.json` 改为 `reviewable.json`，并新增
+  `ledger.json` 与 `state_groups.json`。

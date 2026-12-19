@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from .. import config, flowboard, graphops, judgment, seats, store, tables
+from .. import config, content, flowboard, graphops, judgment, seats, store, tables
 
 
 def _dump(name: str, payload) -> None:
@@ -90,6 +90,9 @@ def run(ctx) -> dict:
         name: tables.read_table(name)
         for name in ("actor_actions", "amendments", "status_log", "buffers", "fin_quarterly")
     })
+    # 状态观测按 (target, var, basis) 分组的同口径冲突投影：与 MCP studio_state 同源，
+    # 页面据 multi_valued 标出「同口径多值冲突」，不把不同口径合并/平均。
+    _dump("state_groups", content.state_groups(rows=state_vars))
     # 协作看板：按 (domain, expert_type, specialty) 的目标切片与质量指标。
     # 复用同一份 desk.goals/workboard 计算，不在前端另造口径；actor 文件缺失时
     # 仍导出空指派与待办缺口（页面可查，不假装有人已上岗）。

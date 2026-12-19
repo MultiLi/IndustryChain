@@ -433,7 +433,8 @@ class ProtocolAndAuth(_McpEnv):
             "studio_status", "studio_goals", "studio_next", "studio_reviewable",
             "studio_board",
             "studio_show", "studio_state", "studio_guide", "studio_records",
-            "studio_raw_list", "studio_raw_text", "studio_capture", "studio_verify",
+            "studio_raw_list", "studio_raw_text", "studio_docs",
+            "studio_capture", "studio_verify",
             "studio_verify_batch", "studio_review", "studio_set", "studio_append",
             "studio_append_batch", "studio_add", "studio_amend", "studio_decide",
             "studio_publish",
@@ -451,7 +452,7 @@ class ProtocolAndAuth(_McpEnv):
                 self.assertIn("type", prop)
         read_only = {t["name"] for t in tools if t["annotations"]["readOnlyHint"]}
         self.assertTrue({"studio_status", "studio_next", "studio_records",
-                         "studio_raw_text"} <= read_only)
+                         "studio_raw_text", "studio_docs"} <= read_only)
         self.assertNotIn("studio_verify", read_only)
         self.assertNotIn("studio_publish", read_only)
 
@@ -583,6 +584,35 @@ class ReadTools(_McpEnv):
         result, missing = self._tool("studio_raw_text", {"raw_id": "R-0000000000000000"})
         self.assertTrue(result["isError"])
         self.assertEqual(missing["error"]["code"], "RAW_REJECTED")
+
+    def test_docs_lists_metadata_and_reads_full_body(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "b.md").write_text(
+                "---\ntitle: 第二篇\ncategory: 技术\norder: 2\nsummary: 摘要 B\n---\n\nB 正文\n\n",
+                encoding="utf-8",
+            )
+            (root / "a.md").write_text(
+                "---\ncategory: 技术\norder: 1\n---\n# 首篇\n\nA 正文\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(config, "DOCS", root):
+                _, listed = self._tool("studio_docs")
+                data = listed["data"]
+                self.assertEqual(data["total"], 2)
+                # 与 docs.export 同一稳定排序：按 (category, order, id)
+                self.assertEqual([x["id"] for x in data["items"]], ["a", "b"])
+                for item in data["items"]:
+                    self.assertNotIn("body", item)
+                    self.assertIn("body_length", item)
+                _, got = self._tool("studio_docs", {"doc_id": "b"})
+                doc = got["data"]["doc"]
+                self.assertEqual(doc["title"], "第二篇")
+                self.assertIn("B 正文", doc["body"])
+                self.assertEqual(doc["summary"], "摘要 B")
+                result, missing = self._tool("studio_docs", {"doc_id": "nope"})
+                self.assertTrue(result["isError"])
+                self.assertEqual(missing["error"]["code"], "NOT_FOUND")
 
 
 class WriteTools(_McpEnv):
