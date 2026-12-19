@@ -125,12 +125,12 @@ export default function VerifyQueue({
 
   const submit = async (r: QueueRow) => {
     if (!mcpEnabled) {
-      setResult({ error: '当前服务端未启用 MCP 凭证，无法写入。' })
+      setResult({ error: '当前服务端未启用写入凭证，无法写入。' })
       return
     }
     if (!identity) {
       onNeedCredential()
-      setResult({ error: '未绑定 Studio MCP 凭证，请先绑定后再提交。', code: 'NO_TOKEN' })
+      setResult({ error: '未绑定 Studio 写入凭证，请先绑定后再提交。', code: 'NO_TOKEN' })
       return
     }
     const opts = seatOptionsFor(r.tier)
@@ -272,10 +272,10 @@ export default function VerifyQueue({
           )}
         </details>
         {!local && (
-          <span> 当前为只读静态版本：核验录入需在本地 Studio 服务并绑定 MCP 凭证。</span>
+          <span> 当前为只读静态版本：核验录入需在本地 Studio 服务并绑定写入凭证。</span>
         )}
         {local && !mcpEnabled && (
-          <span> 本地服务未启用 MCP 凭证（mcp/auth.json），当前只读。</span>
+          <span> 本地服务未启用写入凭证，当前只读。</span>
         )}
         {local && mcpEnabled && !identity && (
           <span> 当前未绑定凭证：读页面保留；写入请点击右上角「绑定凭证」。</span>
@@ -427,7 +427,7 @@ export default function VerifyQueue({
                         <div className="note-box warn">
                           <strong>只读查看</strong>
                           <span>
-                            核验、修订与原文捕获需要绑定 Studio MCP 凭证；凭证决定 principal 与可写席位，
+                            核验、修订与原文捕获需要绑定 Studio 写入凭证；凭证决定当前身份与可写席位，
                             服务端再按运行期 actor 指派和席位职责矩阵校验。
                           </span>
                           <button className="btn sm" onClick={onNeedCredential}>绑定凭证</button>

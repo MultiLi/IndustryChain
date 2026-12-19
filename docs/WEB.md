@@ -26,19 +26,42 @@ python3 -m ic.serve 8788        # 本地服务：读页面 + 绑定凭证后经 
 `{mode:"local", mcp:<是否启用MCP>, write_requires_token:true}`，页面据此判断本地服务与写入通道是否可用；
 `GET /health` 的 `mcp.enabled` 仍是公开契约。
 
+### 人与 agent 平权，但不做同形的界面
+
+**平权指同一套权限与审计，不指把 MCP 的读写方式复制给页面。** agent 适合经 `/mcp` 一次取出
+大量结构化记录、按字段串行处理；人需要的是先知道「现在该看什么、该做什么」，再按任务、方向、
+指标、成员或日期进入细节。因此：
+
+- **同一应用层，两个交界面**：页面和 agent 共用凭证主体、权限校验、写锁、错误码与自动发布；
+  页面不新增判断权，也不改写口径。区别只在呈现：所有页面先给概要和组织方式，原始表名/列名、
+  协议工具名与 JSON 信封默认折叠，需要追溯时再展开。
+- **人先选任务，不先见工具名**：`核验 → 填写与修订` 先给四张任务卡（补充空白字段 / 追加一条记录 /
+  新增一条结构 / 修订已有值），再按业务名称选记录，只呈现本次要填的字段。`工作台 → 高级调用`
+  是默认折叠的研发/排障入口，保留全部 `studio_*` 工具与 JSON 参数模板，但不作为日常界面。
+- **生产者读自己的进度，不读数据库表**：`协作看板 → 方向进展` 用方向卡片呈现待核、已结论、
+  承重覆盖、复核欠账与原文证据；成员指派表折叠备查。`协作动态` 先按成员汇总，写入动作按天
+  时间线分段加载；修订用「修订前 → 修订后 + 理由」卡片，状态变化用触发原因卡片，原始字段
+  逐条可展开。`ledger.json` 本身仍是工作表的原样投影，组织发生在展示层。
+- **同口径冲突置顶，知识不一次倒完**：`关键技术 → 状态观测` 在「状态观测 / 承重假设 /
+  可证伪预测」之间分视图；观测先按指标（产能、良率、价格等）给出计数，再按目标折叠，命中或
+  存在同口径多值冲突时展开并置顶提示。没有新增或改写任何指标判断。
+
 目前页面可直接完成的人工写入闭环：`原始凭证` 页与核验详情直接调用 `studio_capture`（URL 或本地路径，
 需 technical/research 写席位与必要 `specialty`）；核验表单支持 `promote`/`reject`/`hold` 与 `revise`
 （修订已有 promote 结论，必须附新 raw 与逐字摘录）；复核页按盲态任务投影提交 `studio_review`；
 候选能力页支持技术专家调用 `studio_decide` 记录判决（改判亦同，落库仍需 `studio_add`）；顶栏
-「重建发布」可显式调用 `studio_publish`；`核验 → 写入表单` 由 MCP `studio://schema/manifest`
-与 `framework.json` 表结构驱动，提供 `studio_set`（补空列，选中行后已有值列自动禁用并提示走 amend）、
-`studio_append`（追加增量表）、`studio_add`（新增结构表）与 `studio_amend`（修订，reason 必填）
-的结构化表单，字段/枚举/必填来源服务端真源，提交前做必填与多专长检查。`工作台 → MCP 工具台`
-绑定凭证后直接读取服务端
+「重建发布」可显式调用 `studio_publish`。`核验 → 填写与修订` 由 MCP `studio://schema/manifest`
+与 `framework.json` 表结构驱动，提供四类任务化表单：`studio_set`（补空列，只展示当前空着的可写字段，
+已有值折叠备查并提示走修订）、`studio_append`（追加增量表）、`studio_add`（新增结构表）与
+`studio_amend`（一次修订一个字段：展示当前值、新值与必填理由）。必填/选填分区，选填字段默认折叠；
+字段/枚举/必填来源服务端真源，提交前做必填与多专长检查。表单还按当前席位与所选记录的归属过滤表/字段
+（读取 manifest 的 `seat_matrix.table_owners`、字段覆盖与条件归属；如条件归属列只展示当前席位可写的枚举值），
+不再把注定被服务端拒绝的字段铺给用户，服务端校验仍是最终边界。`工作台 → 高级调用` 绑定凭证后读取服务端
 `tools/list`，按当前契约 schema 生成参数模板并调用全部 `studio_*` 工具（含 `set`/`append`/
 `append_batch`/`verify_batch` 等批量动作与只读诊断工具），与 agent 使用同一
-`/mcp` 端点、同一 principal/写锁/错误码；常用动作仍优先提供专用表单。写回成功后页面显示服务端
-`message` 与 `published`/`publish_error`，发布失败可重试 `studio_publish`（写回已落库时不要重跑写操作）。
+`/mcp` 端点、同一 principal/写锁/错误码；该入口默认折叠，面向研发与管理员排障，日常动作使用
+任务化页面。写回成功后页面显示服务端 `message` 与 `published`/`publish_error`，发布失败可重试
+`studio_publish`（写回已落库时不要重跑写操作）。
 
 依赖图为纵向分层布局（上游在上），层内用重心法降交叉。两种读法：
 
@@ -81,13 +104,22 @@ python3 -m ic.serve 8788        # 本地服务：读页面 + 绑定凭证后经 
 `flow.json` 只读当前表与 raw 元信息，不写判断资产；字段说明与测试见 `ic/flowboard.py` 与
 `tests/test_flowboard.py`。旧发布产物缺 `flow.json` 时页面显示重建提示，不拖垮其它视图。
 
-「协作看板」读取 `web-public/data/board.json`（`ic/workboard.py` + `desk.goals` 现算）：展示运行期 actor
-指派（actor/专家类型/领域/专长/profile 版本/active）、按 `(domain, expert_type, specialty)` 切片的
-goals 与质量（待核、已结论、承重覆盖、复核欠账、实际核验/复核产出、证据链），以及未归位说明。
-前端写表单不再自报运行期 `actor_id`：页面绑定 MCP 凭证后经 `/mcp` 写入，`actor_id` 即凭证已认证
-principal；未绑定或 MCP 未启用时页面只读。「协作台账」子页读取 `ledger.json`，把 MCP
-`studio_records` 能读的工作表明细同样展开给人：`actor_actions`、`amendments`、`status_log`、
-`buffers`、`fin_quarterly`（任意列子串搜索、默认按时间倒序、最多显示最近 300 条；空表不补造）。
+「协作看板」读取 `web-public/data/board.json`（`ic/workboard.py` + `desk.goals` 现算）。「方向进展」
+按 `(domain, expert_type, specialty)` 用卡片展示每个方向的质量（待核、已结论、承重覆盖、复核欠账、
+原文证据与缺口、实际核验/复核产出）；点击方向再展开 goals、实时缺口与完成判据。成员与运行期 actor
+指派（actor/专家类型/领域/专长/profile 版本/active）放在默认折叠的「成员与指派」里备查，底部单独
+解释待核、复核欠账、原文证据缺口三种口径并给未归位计数。前端写表单不再自报运行期 `actor_id`：
+页面绑定写入凭证后经 `/mcp` 写入，`actor_id` 即凭证已认证 principal；未绑定或写入未启用时页面只读。
+
+「协作动态」子页读取 `ledger.json`（仍是 `actor_actions`、`amendments`、`status_log`、`buffers`、
+`fin_quarterly` 的原样投影），在展示层按人的阅读习惯重组：
+
+- **写入动作**：先列参与成员及各自的动作构成（点成员可筛选），写事件按天分组，默认显示最近 20 条、
+  可逐页再看；每条一句话显示时间/成员/动作/对象/知识层，支持动作类型筛选与全文搜索，原始字段逐条折叠。
+- **修订记录**：每条一张卡，日期、修订人、对象表与记录、字段在前；修订前/修订后并排对照（长文可滚动）、
+  修订理由紧随其后；原始字段折叠。
+- **状态变化**：按日期倒序卡片，显示公司关系、状态徽标、触发原因、备注与原来源链接。
+- **缓冲参数 / 季度财务**：按业务字段名呈现卡片；空表明确空态，不补造数字。
 
 「核验 → 复核覆盖」页读取 `web-public/data/reviewable.json`：这是与 MCP `studio_reviewable` 同源的
 按席位盲态任务投影（`{blind:true, by_seat:{<席位>:[...]}}`），只含对象、承重原因、已有/缺失 scope 等，
@@ -105,6 +137,8 @@ principal；未绑定或 MCP 未启用时页面只读。「协作台账」子页
   与可证伪预测（含判定口径、到期日与证伪条件），引用编号可点回能力档案。公司侧观测归公司目标，不改写能力判断。
   同目标同指标同口径出现多个不同数值（`multi_valued`）时，页面用 `state_groups.json`（与 MCP `studio_state`
   同源）显式标出「同口径多值冲突」及全部取值，提示待判/修订，不自动合并或取平均。
+  页面组织上先分「状态观测 / 承重假设 / 可证伪预测」三个视图；状态观测先给指标导航（产能、良率、价格等计数）与
+  目标与冲突概要，目标默认折叠、按指标或搜索命中时展开，并可一键展开/收起当前结果；冲突目标即使折叠也保留警示。
 - **能力档案**：每个能力由 `capabilities.spec/note`、`capability_holders`、`capability_edges` 与
   `state_vars` 实时拼成——档案页先给关键技术规格与专家解读，再给「关键技术依赖」卡（上游/下游关键技术条目、
   供给/使用方规格、不可替代性、周期、专家解读，原文摘录默认折叠可展开核对 raw 原件），挂上该能力的科技观测、
@@ -146,8 +180,9 @@ SHA-256、归档位置、原件抽取的归一化纯文本（HTML 只保留可�
 - `judgment.json`：只导出统一判断投影的 `summary` 与 `evidence`，不再包含逐条 target 的 verdict、
   核验人、摘录等原判断字段。
 - `reviews.json`：不再作为前端导出文件（数据库 `reviews` 表与 MCP 读接口不变）。
-- `ledger.json`：协作台账明细 `{actor_actions, amendments, status_log, buffers, fin_quarterly}`，
-  直接来自当前环境策展库的工作表，供「协作看板 → 协作台账」只读展示。
+- `ledger.json`：协作动态明细 `{actor_actions, amendments, status_log, buffers, fin_quarterly}`，
+  直接来自当前环境策展库的工作表，供「协作看板 → 协作动态」只读展示；页面负责分组、分页与原始字段折叠，
+  不改写任何行的值。
 - `state_groups.json`：状态观测按 `(target_id, var, basis)` 分组的 `{target_id,var,basis,count,multi_valued,rows}`，
   与 MCP `studio_state` 同源，供科技观测页标出同口径多值冲突。
 - `tools/smoke_dist.py` 的产物必需数据列表已由 `reviews.json` 改为 `reviewable.json`，并新增

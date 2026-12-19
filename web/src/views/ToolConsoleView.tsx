@@ -26,10 +26,8 @@ function buildTemplate(tool: McpToolInfo, mode: 'required' | 'all'): string {
 }
 
 /**
- * MCP 工具台：绑定 Studio 凭证的人可以直接调用与 agent 完全相同的 `/mcp` 工具。
- * 常用动作已有专用表单（capture / verify / review）；工具台覆盖其余低频、批量或
- * 结构化动作（set / append / append_batch / add / amend / decide / publish /
- * verify_batch 等）以及只读诊断工具，参数模板由当前 `tools/list` 的 inputSchema 生成。
+ * 高级调用：保留与 agent 相同的 `/mcp` 工具入口，供研发、管理员排障和低频批量动作使用。
+ * 它默认折叠、明确标为高级；面向人的日常写入仍由任务化页面承担，不把机器协议当主页。
  */
 export default function ToolConsoleView({
   local,
@@ -96,7 +94,7 @@ export default function ToolConsoleView({
     return (
       <div className="note-box warn">
         <strong>只读静态版本</strong>
-        <span>MCP 工具台需要本地 Studio 服务端与绑定的 Studio MCP 凭证；静态发布版仅展示阅读页面。</span>
+        <span>高级调用需要本地 Studio 服务与绑定的写入凭证；只读发布版仅供阅读。</span>
       </div>
     )
   }
@@ -104,17 +102,16 @@ export default function ToolConsoleView({
     return (
       <div className="note-box warn">
         <strong>写入通道未启用</strong>
-        <span>当前服务端未配置 MCP 凭证（/mcp 返回 503），工具台不可用。</span>
+        <span>当前服务端未启用写入凭证，高级调用不可用。</span>
       </div>
     )
   }
   if (!identity) {
     return (
       <div className="note-box warn">
-        <strong>绑定凭证后使用 MCP 工具台</strong>
+        <strong>绑定凭证后使用高级调用</strong>
         <span>
-          工具台与 agent 共用同一 <code>/mcp</code> 端点、同一凭证 principal 与权限模型；
-          未绑定、凭证无效或只读凭证时只能查看静态页面。
+          高级调用与 agent 使用同一写入通道、同一身份与权限模型；未绑定或只读凭证时只能查看页面。
         </span>
         <button className="btn sm" onClick={onNeedCredential}>绑定凭证</button>
       </div>
@@ -179,41 +176,44 @@ export default function ToolConsoleView({
   const writeTools = tools.filter((t) => t.annotations?.readOnlyHint !== true)
 
   return (
-    <>
-      <div className="note-box">
-        <strong>MCP 工具台 · 人与 agent 同一协议</strong>
-        <span>
-          这里直接调用服务端 <code>tools/list</code> 暴露的全部 <code>studio_*</code> 工具：
-          同一 <code>/mcp</code>、同一 Bearer principal、同一 <code>StudioService</code> 写锁与
-          <code>published / publish_error</code> 语义。常用动作优先用页面专用表单；低频、批量或结构化动作
-          （如 <code>studio_set</code> / <code>studio_append_batch</code> / <code>studio_add</code> /
-          <code>studio_amend</code> / <code>studio_decide</code> / <code>studio_publish</code>）可在此调用。
-        </span>
-      </div>
-      <div className="note-box identity-note">
-        <strong>当前身份</strong>
-        <span>
-          principal <code>{identity.principal}</code> · 可写席位{' '}
-          {writableSeats(identity).length
-            ? writableSeats(identity).map((w) => seatName(w.seat)).join(' / ')
-            : '无（只读凭证）'}
-        </span>
-      </div>
-      <p className="hint">
-        复核人处于盲态取证阶段时不要用工具台查看原判断（与 MCP 约束一致：不调用 show / records 翻原结论）。
-      </p>
+    <div className="advanced-console">
+      <details className="human-disclosure advanced-disclosure">
+        <summary>
+          <span>
+            <b>高级工具调用（低频、批量与排障）</b>
+            <small>
+              默认不需要使用。日常核验、复核、写入请走页面的专用入口；这里直接暴露机器协议工具名与 JSON 参数，
+              主要供研发、管理员排障或执行批量动作。
+            </small>
+          </span>
+          <span className="human-disclosure-action">展开高级调用</span>
+        </summary>
+        <div className="human-disclosure-body">
+          <div className="note-box identity-note">
+            <strong>当前身份</strong>
+            <span>
+              <code>{identity.principal}</code> · 可写席位{' '}
+              {writableSeats(identity).length
+                ? writableSeats(identity).map((w) => seatName(w.seat)).join(' / ')
+                : '无（只读凭证）'}
+              {' '}· 与 agent 同一写锁、权限校验与发布语义
+            </span>
+          </div>
+          <p className="hint">
+            复核人处于盲态取证阶段时，不要用本页查看原判断或翻原结论；这与页面复核流程的盲态约束一致。
+          </p>
 
-      {toolsError && (
-        <div className="note-box warn">
-          <strong>读取工具清单失败</strong>
-          <span>{toolsError}</span>
-        </div>
-      )}
+          {toolsError && (
+            <div className="note-box warn">
+              <strong>读取工具清单失败</strong>
+              <span>{toolsError}</span>
+            </div>
+          )}
 
-      <div className="tool-console">
+          <div className="tool-console">
         <div className="field-row tool-console-head">
           <label className="field grow">
-            <span>工具（来自服务端 tools/list 当前契约）</span>
+            <span>选择工具（服务端当前契约原样展示）</span>
             <select
               value={selected}
               disabled={busy}
@@ -293,14 +293,16 @@ export default function ToolConsoleView({
               onDismiss={() => setInfo(null)}
             />
             {payloadText && (
-              <>
-                <h3>返回 data（同一结构化信封）</h3>
+              <details className="raw-details">
+                <summary>查看原始返回数据（结构化信封）</summary>
                 <pre className="tool-output">{payloadText}</pre>
-              </>
+              </details>
             )}
           </>
         )}
-      </div>
-    </>
+          </div>
+        </div>
+      </details>
+    </div>
   )
 }

@@ -218,7 +218,7 @@ sessionStorage，关闭标签页失效）。未绑定、token 无效或 MCP 未�
   生产者与独立复核人应使用不同 actor 的凭证，宏观复核凭证通常只需 `macro` 席位（或只读）。
 - 写操作在服务端进程内由一把可重入锁串行化（写库 + 自动发布）；不提供跨进程写锁。
   不要在服务运行时用旧 CLI/`ic.desk` 并发写同一数据根。前端与 agent 的写操作走同一 `/mcp`：
-  页面右上角「绑定凭证」绑定 MCP token 后以 Bearer 调用，与 MCP 共用写锁、错误码与
+  页面右上角「绑定凭证」绑定写入凭证（MCP token）后以 Bearer 调用，与 agent 共用写锁、错误码与
   `published`/`publish_error` 语义；旧的 `/api/verify`、`/api/review` 无认证写接口已移除
   （POST 返回 404）。未绑定 token、凭证无效或 MCP 未启用时前端只读：`GET /api/ping` 返回
   `{mode:"local", mcp:<是否启用MCP>, write_requires_token:true}` 供页面探测，`GET /health` 的
@@ -228,5 +228,8 @@ sessionStorage，关闭标签页失效）。未绑定、token 无效或 MCP 未�
   `actor_actions` 并强制复核人 ≠ 作者。前端写操作不再由表单自报 `actor`/`reviewer`：服务端以
   Bearer 绑定的 principal 作为 `actor_id`（`reviewer` 留空时同样用 principal），并校验凭证席位
   授权与运行期 actor 指派。
+- **人和 agent 平权，但界面不做同形呈现**：MCP 是 agent 的密集结构化交界面；面向人的页面按任务、
+  方向、指标与日期组织，先概要后明细，原始字段与工具协议默认折叠（见 [WEB.md](WEB.md)）。
+  `工作台 → 高级调用` 仍保留全部 `studio_*` 的原始调用能力，但默认收起，日常写入应走任务化表单。
 - 外部调用者不要把 MCP 当通用执行器；`tools/list` 中没有 SQL、任意 shell、构建/部署工具，
   内容 skill 只能编排 `studio_*` 工具。

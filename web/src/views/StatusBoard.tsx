@@ -687,7 +687,7 @@ function CollaborationCard({ data, flow }: { data: Dataset; flow: FlowData }) {
         </div>
       </div>
       {entries.length === 0 ? (
-        <p className="hint">尚无运行期写回动作；actor 通过 Studio 前端或 MCP 写入后会记录在这里。</p>
+        <p className="hint">尚无写回动作；成员通过页面或 agent 写入后会记录在这里。</p>
       ) : (
         <div className="flow-action-list">
           {entries.map(([action, n]) => (

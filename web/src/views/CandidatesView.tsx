@@ -99,12 +99,12 @@ export default function CandidatesView({
 
   const submit = async (c: Candidate) => {
     if (!mcpEnabled) {
-      setResult({ error: '当前服务端未启用 MCP 凭证，无法记录判决。' })
+      setResult({ error: '当前服务端未启用写入凭证，无法记录判决。' })
       return
     }
     if (!identity) {
       onNeedCredential()
-      setResult({ error: '未绑定 Studio MCP 凭证，请先绑定后再判决。', code: 'NO_TOKEN' })
+      setResult({ error: '未绑定 Studio 写入凭证，请先绑定后再判决。', code: 'NO_TOKEN' })
       return
     }
     if (!tech) {
@@ -220,7 +220,7 @@ export default function CandidatesView({
       {local && mcpEnabled && !identity && (
         <div className="note-box warn">
           <strong>只读查看候选能力</strong>
-          <span>候选判决归技术专家；绑定 Studio MCP 凭证后可在本页直接调用 studio_decide。</span>
+          <span>候选判决归技术专家；绑定 Studio 写入凭证后可在本页记录接受、并入、拆分或拒绝。</span>
           <button className="btn sm" onClick={onNeedCredential}>绑定凭证</button>
         </div>
       )}
@@ -232,7 +232,7 @@ export default function CandidatesView({
             {tech
               ? `technical 席位可用${specs.length > 1 ? '（多专长，提交时选择）' : specs.length === 1 ? `（${specs[0]}）` : ''}`
               : '当前凭证/actor 没有 technical 写席位；仅可查看，不能判决'}
-            。判决后仍须用 studio_add 落库能力与持有行（可在「工作台 → MCP 工具台」执行）。
+            。判决本身只记录结论；接受或拆分后仍需另行新增能力与持有行，可在「工作台 → 高级调用」或由 agent 落库。
           </span>
         </div>
       )}
@@ -375,9 +375,9 @@ export default function CandidatesView({
                           <strong>当前不可提交判决</strong>
                           <span>
                             {!mcpEnabled
-                              ? '当前服务端未启用 MCP 凭证。'
+                              ? '当前服务端未启用写入凭证。'
                               : !identity
-                                ? '请先绑定 Studio MCP 凭证（右上角）。'
+                                ? '请先绑定 Studio 写入凭证（右上角）。'
                                 : '当前凭证/actor 没有 technical 写席位，判决归技术专家。'}
                           </span>
                           {local && mcpEnabled && !identity && (
@@ -469,7 +469,7 @@ export default function CandidatesView({
                         </button>
                         {canSubmit && (
                           <span className="dim">
-                            仅记录候选判决；落库能力/持有行仍走 studio_add（MCP 或工具台）
+                            仅记录候选判决；能力与持有行需另行新增（高级调用或 agent 落库）
                           </span>
                         )}
                       </div>

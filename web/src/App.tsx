@@ -75,7 +75,7 @@ const AREAS: { id: Area; label: string; title: string; desc: string }[] = [
     id: 'board',
     label: '协作看板',
     title: '协作看板',
-    desc: '按领域 × 专家类型 × 专长看 actor 指派、目标缺口与质量指标；复核人与作者分离',
+    desc: '按方向看团队进展、目标缺口与质量指标；成员与指派折叠备查，复核人与作者分离',
   },
   {
     id: 'system',
@@ -87,7 +87,7 @@ const AREAS: { id: Area; label: string; title: string; desc: string }[] = [
     id: 'workbench',
     label: '工作台',
     title: '工作台自身',
-    desc: '这个系统自己会什么（系统能力）与按什么规则排核验优先级——不是产业链的知识体系',
+    desc: '这个系统自己会什么、按什么规则排核验优先级，以及供研发排障的高级调用——不是产业链的知识体系',
   },
 ]
 
@@ -130,7 +130,7 @@ const SUBS: Record<Exclude<Area, 'overview' | 'flow'>, SubGroup[]> = {
         { id: 'evidence', label: '原始凭证', badge: (d) => d.evidence.raws.length },
         { id: 'pending', label: '待补判断列' },
         { id: 'candidates', label: '候选能力', badge: (d) => d.candidates.length },
-        { id: 'write', label: '写入表单' },
+        { id: 'write', label: '填写与修订' },
         { id: 'review', label: '复核覆盖', badge: (d) => d.judgment.summary.debt },
       ],
     },
@@ -138,10 +138,10 @@ const SUBS: Record<Exclude<Area, 'overview' | 'flow'>, SubGroup[]> = {
   board: [
     {
       items: [
-        { id: 'slices', label: '切片目标与质量', badge: (d) => d.board.slices.length },
+        { id: 'slices', label: '方向进展', badge: (d) => d.board.slices.length },
         {
           id: 'ledger',
-          label: '协作台账',
+          label: '协作动态',
           badge: (d) => (d.ledger?.actor_actions?.length ?? 0) + (d.ledger?.amendments?.length ?? 0),
         },
       ],
@@ -168,7 +168,7 @@ const SUBS: Record<Exclude<Area, 'overview' | 'flow'>, SubGroup[]> = {
       items: [
         { id: 'capabilities', label: '系统能力' },
         { id: 'priority', label: '核验优先级' },
-        { id: 'console', label: 'MCP 工具台' },
+        { id: 'console', label: '高级调用' },
       ],
     },
   ],
@@ -246,7 +246,7 @@ export default function App() {
   const bindCredential = async () => {
     const token = tokenDraft.trim()
     if (!token) {
-      setCredError('请输入 Studio MCP 凭证令牌')
+      setCredError('请输入 Studio 写入凭证令牌')
       return
     }
     writeToken(token)
@@ -352,7 +352,7 @@ export default function App() {
             {identity
               ? `${identity.principal} · 可写 ${writableSeats(identity).length ? writableSeats(identity).map((w) => seatName(w.seat)).join('/') : '只读'}`
               : local
-                ? (mcpEnabled ? '本地服务 · 未绑定凭证（只读）' : '本地服务 · MCP 未启用（只读）')
+                ? (mcpEnabled ? '本地服务 · 未绑定凭证（只读）' : '本地服务 · 写入未启用（只读）')
                 : '只读模式 · 已发布版本'}
           </span>
           <button className="btn ghost sm" onClick={openCredential}>
@@ -362,7 +362,7 @@ export default function App() {
             <button
               className="btn ghost sm"
               disabled={publishBusy}
-              title="调用 studio_publish 重建 PUBLISH_CHAIN 派生产物与页面导出；不写判断资产"
+              title="重建派生产物与页面导出；不写判断资产"
               onClick={() => void rebuildPublish()}
             >
               {publishBusy ? '发布中…' : '重建发布'}
@@ -566,18 +566,17 @@ export default function App() {
             className="modal card"
             role="dialog"
             aria-modal="true"
-            aria-label="绑定 Studio MCP 凭证"
+            aria-label="绑定 Studio 写入凭证"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2>绑定 Studio MCP 凭证</h2>
+            <h2>绑定 Studio 写入凭证</h2>
             <p className="hint">
-              浏览器写入与 agent 使用同一张 Studio MCP 凭证：服务端把凭证 <code>principal</code> 绑定为
-              <code> actor_id</code>，再与凭证席位上限、运行期 <code>work/actors.json</code> 指派、
-              专家职责矩阵取交集；核验人 / 复核人自动用该主体，不再由表单自报 actor 或 reviewer。
+              页面写入与 agent 使用同一张凭证：服务端以凭证主体作为操作人，再按凭证席位、成员指派与专家职责校验可写范围；
+              核验人 / 复核人自动取当前身份，不需要在表单里自报姓名。
             </p>
             <p className="hint">
               令牌只保存在本标签页 <code>sessionStorage</code>，关闭标签页即失效；不会写入导出的静态数据。
-              {!mcpEnabled && ' 当前服务端未启用 MCP 凭证（/mcp 返回 503），绑定不会成功。'}
+              {!mcpEnabled && ' 当前服务端未启用写入凭证，绑定不会成功。'}
             </p>
             {identity && (
               <div className="note-box">
@@ -589,7 +588,7 @@ export default function App() {
               </div>
             )}
             <label className="field">
-              <span>Studio MCP 凭证令牌（至少 16 字符；管理员用 tools.mcp_auth 发放）</span>
+              <span>Studio 写入凭证令牌（至少 16 字符；由管理员发放）</span>
               <input
                 type="password"
                 autoComplete="off"
