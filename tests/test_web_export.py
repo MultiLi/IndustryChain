@@ -147,6 +147,18 @@ class PendingCounts(unittest.TestCase):
                 (root / "web-public" / config.DATA_DIR / "reviews.json").exists()
             )
 
+            # 工作台账明细导出：actor_actions / amendments / status_log / buffers / fin_quarterly
+            ledger = json.loads(
+                (root / "web-public" / config.DATA_DIR / "ledger.json")
+                .read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                set(ledger),
+                {"actor_actions", "amendments", "status_log", "buffers", "fin_quarterly"},
+            )
+            for rows in ledger.values():
+                self.assertIsInstance(rows, list)
+
 
 if __name__ == "__main__":
     unittest.main()

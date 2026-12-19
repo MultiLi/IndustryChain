@@ -28,11 +28,13 @@ python3 -m ic.serve 8788        # 本地服务：读页面 + 绑定凭证后经 
 
 目前页面可直接完成的人工写入闭环：`原始凭证` 页与核验详情直接调用 `studio_capture`（URL 或本地路径，
 需 technical/research 写席位与必要 `specialty`）；核验表单支持 `promote`/`reject`/`hold` 与 `revise`
-（修订已有 promote 结论，必须附新 raw 与逐字摘录）；复核页支持选择席位/scope/verdict/reason/note 并
-调用 `studio_review`。`set`/`append`/`append_batch`/`add`/`amend`/`decide`/`publish`/`verify_batch`
-等其余工具目前主要由 MCP 或后续表单覆盖，网页端暂未全部提供表单；但任何已绑定 token 的人也可以
-经同一 `/mcp` 调用这些工具（人与 agent 协议同路）。写回成功后页面显示服务端 `message` 与
-`published`/`publish_error`，发布失败可重试 `studio_publish`（写回已落库时不要重跑写操作）。
+（修订已有 promote 结论，必须附新 raw 与逐字摘录）；复核页按盲态任务投影提交 `studio_review`；
+候选能力页支持技术专家调用 `studio_decide` 记录判决（改判亦同，落库仍需 `studio_add`）；顶栏
+「重建发布」可显式调用 `studio_publish`。`工作台 → MCP 工具台` 绑定凭证后直接读取服务端
+`tools/list`，按当前契约 schema 生成参数模板并调用全部 `studio_*` 工具（含 `set`/`append`/
+`append_batch`/`add`/`amend`/`verify_batch` 等尚无专用表单的动作与只读诊断工具），与 agent 使用同一
+`/mcp` 端点、同一 principal/写锁/错误码；常用动作仍优先提供专用表单。写回成功后页面显示服务端
+`message` 与 `published`/`publish_error`，发布失败可重试 `studio_publish`（写回已落库时不要重跑写操作）。
 
 依赖图为纵向分层布局（上游在上），层内用重心法降交叉。两种读法：
 
@@ -79,7 +81,9 @@ python3 -m ic.serve 8788        # 本地服务：读页面 + 绑定凭证后经 
 指派（actor/专家类型/领域/专长/profile 版本/active）、按 `(domain, expert_type, specialty)` 切片的
 goals 与质量（待核、已结论、承重覆盖、复核欠账、实际核验/复核产出、证据链），以及未归位说明。
 前端写表单不再自报运行期 `actor_id`：页面绑定 MCP 凭证后经 `/mcp` 写入，`actor_id` 即凭证已认证
-principal；未绑定或 MCP 未启用时页面只读。
+principal；未绑定或 MCP 未启用时页面只读。「协作台账」子页读取 `ledger.json`，把 MCP
+`studio_records` 能读的工作表明细同样展开给人：`actor_actions`、`amendments`、`status_log`、
+`buffers`、`fin_quarterly`（任意列子串搜索、默认按时间倒序、最多显示最近 300 条；空表不补造）。
 
 「核验 → 复核覆盖」页读取 `web-public/data/reviewable.json`：这是与 MCP `studio_reviewable` 同源的
 按席位盲态任务投影（`{blind:true, by_seat:{<席位>:[...]}}`），只含对象、承重原因、已有/缺失 scope 等，
@@ -136,4 +140,6 @@ SHA-256、归档位置、原件抽取的归一化纯文本（HTML 只保留可�
 - `judgment.json`：只导出统一判断投影的 `summary` 与 `evidence`，不再包含逐条 target 的 verdict、
   核验人、摘录等原判断字段。
 - `reviews.json`：不再作为前端导出文件（数据库 `reviews` 表与 MCP 读接口不变）。
-- `tools/smoke_dist.py` 的产物必需数据列表已由 `reviews.json` 改为 `reviewable.json`。
+- `ledger.json`：协作台账明细 `{actor_actions, amendments, status_log, buffers, fin_quarterly}`，
+  直接来自当前环境策展库的工作表，供「协作看板 → 协作台账」只读展示。
+- `tools/smoke_dist.py` 的产物必需数据列表已由 `reviews.json` 改为 `reviewable.json`，并新增 `ledger.json`。
