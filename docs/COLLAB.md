@@ -63,7 +63,6 @@
 - **预测与假设**：`predictions.tier_basis=capability`、`assumptions.tier=capability`；`tier=state` 与行研共写。
 - **核验**：负责 `capability` 层的核验；`evidence` 等级与 `verify_by` 随能力核验席（技术）。
 - **复核资格**：`scope=evidence` 与 `scope=technical`（全局 profile）；`technical` 必须填 `--specialty`（兼容别名 `--domain`，如 `memory`、`foundry`，取自领域包 `specialties`）。
-- **大模型+算力专家不是新角色**：它是常规 `technical` 技术专家的一种方向/身份，不新增专家类型、席位、专长或枚举；按既有 `technical` 权限、复核资格与现有领域专长执行，领域战术补充在 `domains/ai-compute/playbooks/technical.md`。
 
 ### 行研专家（`research`）
 

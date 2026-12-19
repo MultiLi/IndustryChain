@@ -290,7 +290,7 @@ class DomainAssets(unittest.TestCase):
         self.assertIn("datacenter-engineering", dc_sources)
         technical_playbook = (config.DOMAIN_DIR / "playbooks" / "technical.md").read_text(
             encoding="utf-8")
-        self.assertIn("大模型+算力方向（常规 technical 专家）", technical_playbook)
+        self.assertIn("## 大模型+算力方向", technical_playbook)
 
         m = desk.agent_manifest()
         self.assertIn("actor_control_plane", m)

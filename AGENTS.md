@@ -34,8 +34,6 @@
 | `research` 行研专家 | 公司节点、`edges` 公司关系、`shadow_edges`、`status_log`；`capability_holders` 判断字段（含 `role`/`share`/`share_basis`/核验）；全层 `verifiability`；`state_vars` 的 `price`/`capex`；`tier_basis=holder`/`company` 的预测／假设；`holder`/`company` 层核验；`evidence` 复核 | 不写能力依赖技术字段、`buffers`；不改代码与口径 |
 | `macro` 宏观研究者 | 只做 `review --scope structural` 与口径建议 | 不写任何判断字段；不做 `evidence`/`technical` 复核；不改派生规则 |
 
-大模型+算力专家就是常规 `technical` 技术专家的一种方向/身份，**不新增专家类型、席位、专长或枚举**：仍按 `technical` 权限与现有领域专长（如 `model`、`cloud`、`system`、`memory`、`interconnect`、`thermal_power`、`utility` 等）上岗；领域战术见 `domains/ai-compute/playbooks/technical.md`。
-
 两席共写：`state_vars.var=inventory` 与 `tier=state` 的预测／假设。`source_expect`、`note` 是
 技术／行研可补的公共注释（宏观不写）。`evidence` 等级与 `verify_by` 随核验席；登记类记录随登记席。
 一手核对不是独立席位：技术／行研可兼任 `review --scope evidence`，原字段主负责落库。

@@ -171,8 +171,6 @@ domains/ai-compute/
 - **领域（domain）**：顶层知识世界，由 `IC_DOMAIN` 选择领域包（如 `ai-compute`）。
 - **专长（specialty）**：领域内部的子方向，来自本领域 `responsibilities.json.specialties`
   （如 `memory`、`foundry`、`equipment`）。`technical` 复核必须声明专长。
-  「大模型+算力专家」不新增专家类型、席位或专长：它就是常规 `technical` 技术专家的一种
-  方向/身份，使用既有领域专长上岗；其领域战术补充在 `domains/ai-compute/playbooks/technical.md`。
   CLI 新参数 `--specialty`；`--domain` 保留为兼容别名。`reviews.reviewer_domain` 是历史存储列名，
   语义就是 specialty，为避免破坏策展数据不改列名。
 - **专家类型（expert type）**：全局方法角色（`technical` / `research` / `macro`），
