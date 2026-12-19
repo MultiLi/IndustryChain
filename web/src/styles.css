@@ -1406,3 +1406,17 @@ button.flow-alert:hover { border-color: #484f58; background: #161d27; }
 .ledger-table td { vertical-align: top; font-size: 12px; }
 .ledger-cell { white-space: normal; word-break: break-word; min-width: 72px; max-width: 280px; }
 .ledger-cell.wide { white-space: pre-wrap; min-width: 260px; max-width: 560px; word-break: break-word; }
+
+/* ── 结构化写入表单 ─────────────────────────────── */
+.write-form { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.write-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px;
+  padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel);
+}
+.write-field > span { display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; }
+.write-field > span em { font-style: normal; color: var(--warn-border); font-size: 11px; }
+.write-field.disabled { opacity: .7; }
+.req-mark { color: var(--danger); font-size: 11px; font-weight: 600; }
+.field-note { color: var(--dim); font-size: 11px; line-height: 1.45; }
+.write-row-preview { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.write-row-preview code { color: var(--accent); }

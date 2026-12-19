@@ -30,9 +30,13 @@ python3 -m ic.serve 8788        # 本地服务：读页面 + 绑定凭证后经 
 需 technical/research 写席位与必要 `specialty`）；核验表单支持 `promote`/`reject`/`hold` 与 `revise`
 （修订已有 promote 结论，必须附新 raw 与逐字摘录）；复核页按盲态任务投影提交 `studio_review`；
 候选能力页支持技术专家调用 `studio_decide` 记录判决（改判亦同，落库仍需 `studio_add`）；顶栏
-「重建发布」可显式调用 `studio_publish`。`工作台 → MCP 工具台` 绑定凭证后直接读取服务端
+「重建发布」可显式调用 `studio_publish`；`核验 → 写入表单` 由 MCP `studio://schema/manifest`
+与 `framework.json` 表结构驱动，提供 `studio_set`（补空列，选中行后已有值列自动禁用并提示走 amend）、
+`studio_append`（追加增量表）、`studio_add`（新增结构表）与 `studio_amend`（修订，reason 必填）
+的结构化表单，字段/枚举/必填来源服务端真源，提交前做必填与多专长检查。`工作台 → MCP 工具台`
+绑定凭证后直接读取服务端
 `tools/list`，按当前契约 schema 生成参数模板并调用全部 `studio_*` 工具（含 `set`/`append`/
-`append_batch`/`add`/`amend`/`verify_batch` 等尚无专用表单的动作与只读诊断工具），与 agent 使用同一
+`append_batch`/`verify_batch` 等批量动作与只读诊断工具），与 agent 使用同一
 `/mcp` 端点、同一 principal/写锁/错误码；常用动作仍优先提供专用表单。写回成功后页面显示服务端
 `message` 与 `published`/`publish_error`，发布失败可重试 `studio_publish`（写回已落库时不要重跑写操作）。
 

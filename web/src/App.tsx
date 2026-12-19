@@ -17,6 +17,7 @@ import type { SystemSection } from './views/FrameworkView'
 import WorkbenchView from './views/WorkbenchView'
 import type { WorkbenchSection } from './views/WorkbenchView'
 import CandidatesView from './views/CandidatesView'
+import WriteFormView from './views/WriteFormView'
 import PendingView from './views/PendingView'
 import DocsView from './views/DocsView'
 import ReviewView from './views/ReviewView'
@@ -129,6 +130,7 @@ const SUBS: Record<Exclude<Area, 'overview' | 'flow'>, SubGroup[]> = {
         { id: 'evidence', label: '原始凭证', badge: (d) => d.evidence.raws.length },
         { id: 'pending', label: '待补判断列' },
         { id: 'candidates', label: '候选能力', badge: (d) => d.candidates.length },
+        { id: 'write', label: '写入表单' },
         { id: 'review', label: '复核覆盖', badge: (d) => d.judgment.summary.debt },
       ],
     },
@@ -510,6 +512,16 @@ export default function App() {
         {area === 'verify' && curSub === 'pending' && <PendingView fw={data.framework} />}
         {area === 'verify' && curSub === 'candidates' && (
           <CandidatesView
+            data={data}
+            local={local}
+            mcpEnabled={mcpEnabled}
+            identity={identity}
+            onNeedCredential={openCredential}
+            onSaved={reload}
+          />
+        )}
+        {area === 'verify' && curSub === 'write' && (
+          <WriteFormView
             data={data}
             local={local}
             mcpEnabled={mcpEnabled}

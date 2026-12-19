@@ -235,6 +235,21 @@ export async function listStudioTools(): Promise<StudioResult<McpToolInfo[]>> {
   return { ok: true, data: tools }
 }
 
+/** 读取 MCP 资源（studio://schema/manifest、studio://schema/enums 等）并解析 JSON。 */
+export async function readStudioResource<T = unknown>(uri: string): Promise<StudioResult<T>> {
+  const rpc = await mcpRpc<{ contents?: Array<{ text?: string }> }>('resources/read', { uri })
+  if (!rpc.ok) return rpc
+  const text = rpc.data?.contents?.[0]?.text
+  if (typeof text !== 'string') {
+    return { ok: false, code: 'EMPTY_RESULT', error: `MCP 资源 ${uri} 没有文本内容` }
+  }
+  try {
+    return { ok: true, data: JSON.parse(text) as T }
+  } catch {
+    return { ok: false, code: 'BAD_RESOURCE', error: `MCP 资源 ${uri} 不是合法 JSON` }
+  }
+}
+
 export async function loadIdentity(): Promise<{
   ok: boolean
   identity?: Identity
