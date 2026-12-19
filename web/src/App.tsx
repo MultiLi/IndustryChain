@@ -21,6 +21,7 @@ import KnowledgeView from './views/KnowledgeView'
 import TechView from './views/TechView'
 import ObservationsView from './views/ObservationsView'
 import BoardView from './views/BoardView'
+import StatusBoard from './views/StatusBoard'
 
 /**
  * 一级导航按「用户要回答的问题」分区，不再按实现模块平铺：
@@ -37,6 +38,12 @@ const AREAS: { id: Area; label: string; title: string; desc: string }[] = [
     label: '总览',
     title: '总览',
     desc: '先看关键技术与瓶颈，再看到这张图现在可信到什么程度、缺什么、下一步去哪',
+  },
+  {
+    id: 'flow',
+    label: '状态大盘',
+    title: '信息流转状态大盘',
+    desc: '从原始凭证、证据链、核验结论到复核与发布：一眼看整条信息链流到哪、哪里堵、谁在动',
   },
   {
     id: 'tech',
@@ -88,7 +95,7 @@ interface SubGroup {
   items: SubDef[]
 }
 
-const SUBS: Record<Exclude<Area, 'overview'>, SubGroup[]> = {
+const SUBS: Record<Exclude<Area, 'overview' | 'flow'>, SubGroup[]> = {
   tech: [
     {
       items: [
@@ -201,7 +208,7 @@ export default function App() {
   const evMiss = ev.total.missing_by_decision
   const unverified = counts.evidence_missing > 0
   const curArea = AREAS.find((a) => a.id === area)!
-  const curSub = area === 'overview' ? '' : sub[area]
+  const curSub = area === 'overview' || area === 'flow' ? '' : sub[area]
 
   const go = (a: Area, s?: string) => {
     setArea(a)
@@ -273,7 +280,7 @@ export default function App() {
           <p>{curArea.desc}</p>
         </div>
 
-        {area !== 'overview' && (
+        {area !== 'overview' && area !== 'flow' && (
           <div className="subtabs">
             {SUBS[area].map((g, gi) => (
               <div key={gi} className="subgroup">
@@ -298,6 +305,7 @@ export default function App() {
         {area === 'overview' && (
           <Overview data={data} onNavigate={go} onOpenCapability={openCapability} />
         )}
+        {area === 'flow' && <StatusBoard data={data} onNavigate={go} />}
         {area === 'tech' && curSub === 'key' && (
           <TechView
             data={data}

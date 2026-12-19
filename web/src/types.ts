@@ -473,6 +473,184 @@ export interface BoardData {
   unattributed: Record<string, number>
 }
 
+/** 状态大盘：web.export 导出的信息流转投影（ic/flowboard.py）。 */
+export interface FlowRawStats {
+  total: number
+  bound: number
+  unbound: number
+  extractable: number
+  broken_meta: number
+  by_seat: Record<string, number>
+  by_source_kind: Record<string, number>
+  by_media: Record<string, number>
+}
+
+export interface FlowTierCoverage {
+  total: number
+  covered: number
+  missing: number
+  missing_by_decision: Record<string, number>
+}
+
+export interface FlowEvidence {
+  links: number
+  linked_raws: number
+  orphan_links: number
+  by_tier: Record<string, FlowTierCoverage>
+  total: FlowTierCoverage
+  coverage_rate: number
+  link_seats: Record<string, number>
+  link_tiers: Record<string, number>
+}
+
+export interface FlowQueue {
+  total: number
+  decided: number
+  pending: number
+  by_decision: Record<string, number>
+  by_tier: Record<string, { pending: number; decided: number }>
+  max_pending_priority: number | null
+}
+
+export interface FlowTierRow {
+  tier: string
+  total: number
+  concluded: number
+  weight_bearing: number
+  review_covered: number
+  review_debt: number
+  evidence_total: number
+  evidence_covered: number
+  evidence_missing: number
+  evidence_missing_by_decision: Record<string, number>
+  reviews: number
+}
+
+export interface FlowConclusions {
+  total_records: number
+  concluded: number
+  weight_bearing: number
+  covered: number
+  debt: number
+  reviewed_any: number
+  by_decision: Record<string, number>
+  queue: FlowQueue
+  tiers: FlowTierRow[]
+}
+
+export interface FlowDebtTier {
+  weight_bearing: number
+  covered: number
+  debt: number
+  unconcluded: number
+}
+
+export interface FlowReviews {
+  total: number
+  by_scope: Record<string, number>
+  by_verdict: Record<string, number>
+  matrix: Record<string, Record<string, number>>
+  by_tier: Record<string, number>
+  distinct_reviewers: number
+  weight_bearing: number
+  covered: number
+  debt: number
+  reviewed_any: number
+  debt_by_tier: Record<string, FlowDebtTier>
+}
+
+export interface FlowCandidates {
+  total: number
+  decided: number
+  pending: number
+  by_decision: Record<string, number>
+  no_reason: number
+  split_without_note: number
+}
+
+export interface FlowObservations {
+  state_vars: number
+  state_targets: number
+  state_by_var: Record<string, number>
+  predictions: { total: number; by_status: Record<string, number> }
+  assumptions: { total: number; by_status: Record<string, number> }
+  shadow: { total: number; by_status: Record<string, number>; promoted: number }
+  status_log: number
+  buffers: number
+  amendments: number
+}
+
+export interface FlowTopActor {
+  actor_id: string
+  expert_type: string
+  specialty: string
+  count: number
+}
+
+export interface FlowCollaboration {
+  actions_total: number
+  actions_by_type: Record<string, number>
+  actions_by_expert_type: Record<string, number>
+  top_actors: FlowTopActor[]
+  amendments: number
+  active_assignments: number
+  active_actors: number
+}
+
+export interface FlowPublishStep {
+  id: string
+  title: string
+  kind: string
+  state: string
+}
+
+export interface FlowPublish {
+  chain: FlowPublishStep[]
+  total: number
+  active: number
+  planned: number
+}
+
+export type FlowAlertSeverity = 'danger' | 'warn' | 'info'
+
+export interface FlowAlert {
+  id: string
+  severity: FlowAlertSeverity
+  title: string
+  detail: string
+  nav?: { area: string; sub?: string }
+}
+
+export interface FlowTimeline {
+  days: string[]
+  series: Record<'raw' | 'links' | 'decisions' | 'reviews' | 'actions', number[]>
+}
+
+export interface FlowRecentItem {
+  at: string
+  kind: 'raw' | 'link' | 'decision' | 'review' | 'action' | 'amend' | 'status'
+  subject: string
+  detail?: string
+  action?: string
+  outcome?: string
+  actor?: string
+  seat?: string
+}
+
+export interface FlowData {
+  raw: FlowRawStats
+  evidence: FlowEvidence
+  conclusions: FlowConclusions
+  reviews: FlowReviews
+  candidates: FlowCandidates
+  observations: FlowObservations
+  collaboration: FlowCollaboration
+  publish: FlowPublish
+  alerts: FlowAlert[]
+  timeline: FlowTimeline
+  recent: FlowRecentItem[]
+}
+
 /**
  * 人读文档：半导体技术与行业说明。
  * 正文是 Markdown 原文，frontmatter 字段由 docs.export 解析后平铺到这里。
@@ -494,7 +672,15 @@ export interface Doc {
  *   总览（读者入口）→ 关键技术（能力依赖里的技术与科技信息）→ 依赖网络（结构）
  *   → 核验（工作）→ 体系（承载的知识体系与信息网络）→ 工作台（自身能力与排活规则）。
  */
-export type Area = 'overview' | 'tech' | 'network' | 'verify' | 'board' | 'system' | 'workbench'
+export type Area =
+  | 'overview'
+  | 'flow'
+  | 'tech'
+  | 'network'
+  | 'verify'
+  | 'board'
+  | 'system'
+  | 'workbench'
 
 export interface Dataset {
   nodes: Node[]
@@ -515,6 +701,8 @@ export interface Dataset {
   judgment: Judgment
   evidence: EvidenceData
   board: BoardData
+  /** 旧发布产物可能缺 flow.json；页面显示可重建提示而不是整页失败 */
+  flow: FlowData | null
 }
 
 /**

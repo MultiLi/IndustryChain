@@ -36,6 +36,10 @@ class PendingCounts(unittest.TestCase):
             ]
             with mock.patch.object(tables, "table_path", return_value=db):
                 tables.write_table("verify_queue", rows)
+                tables.write_table("capability_holders", [
+                    {"id": "H9", "capability_id": "hbm", "node_id": "skhynix",
+                     "role": "primary"},
+                ])
             con = sqlite3.connect(graph)
             try:
                 for name in ("nodes", "edge_current", "shadow_edges", "capabilities",
@@ -61,6 +65,8 @@ class PendingCounts(unittest.TestCase):
 
             with mock.patch.object(config, "WEB_PUBLIC", root / "web-public"), \
                     mock.patch.object(config, "DB", graph), \
+                    mock.patch.object(config, "RAW", root / "raw"), \
+                    mock.patch.object(config, "RUNLOG", root / "runs.jsonl"), \
                     mock.patch.object(tables, "table_path", return_value=db):
                 counts = web_export.run(mock.Mock())
 
@@ -103,6 +109,15 @@ class PendingCounts(unittest.TestCase):
             self.assertEqual(vars_payload[0]["var"], "capacity")
             self.assertEqual(vars_payload[0]["basis"], "wafer_starts")
             self.assertEqual(meta["counts"]["state_vars"], 1)
+
+            # 状态大盘快照由 web.export 同步导出，旧前端忽略新文件，新前端只读它。
+            flow = json.loads(
+                (root / "web-public" / config.DATA_DIR / "flow.json")
+                .read_text(encoding="utf-8")
+            )
+            self.assertEqual(flow["raw"]["total"], 0)
+            self.assertEqual(flow["conclusions"]["total_records"], 1)
+            self.assertEqual(flow["evidence"]["total"]["missing"], 1)
 
 
 if __name__ == "__main__":

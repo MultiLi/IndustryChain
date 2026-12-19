@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from .. import config, graphops, judgment, store, tables
+from .. import config, flowboard, graphops, judgment, store, tables
 
 
 def _dump(name: str, payload) -> None:
@@ -77,6 +77,9 @@ def run(ctx) -> dict:
     from .. import desk as content_desk
 
     _dump("board", content_desk.board_payload())
+    # 状态大盘：从 raw 原件到核验/复核/发布的信息流转投影（纯读派生快照）。
+    # 与上面的判断投影、证据覆盖共用同一份口径；页面只读 flow.json，不在前端重算。
+    _dump("flow", flowboard.build())
 
     counts = {
         "nodes": len(nodes),
