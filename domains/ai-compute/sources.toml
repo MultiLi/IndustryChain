@@ -1,7 +1,7 @@
 # AI 算力领域检索来源（领域战术层；不是判断结论，也不自动抓取）。
 # 来源按专家类型/技术专长提示优先核对对象；URL 仅指向公开入口，
 # 具体数字、期间、口径一律回到 raw 原件与逐字摘录。
-version = 2
+version = 1
 
 [[sources]]
 id = "sec-edgar"
@@ -95,23 +95,3 @@ kind = "industry_association"
 expert_types = ["technical", "research"]
 specialties = ["equipment", "material", "substrate", "foundry", "osat"]
 notes = "协会统计是二手汇总，需核对统计范围、币种与修订；不替代公司披露。"
-
-[[sources]]
-id = "model-technical-reports"
-title = "大模型技术报告与论文（arXiv / 实验室官方研究页）"
-url = "https://arxiv.org/"
-purpose = "核对模型架构、训练/后训练范式、上下文/精度与推理负载的原文、版本与算力假设"
-kind = "technical_paper"
-expert_types = ["technical"]
-specialties = ["model", "cloud", "system"]
-notes = "预印本与厂商技术报告须核对版本、模型规模/激活参数、训练与推理口径及硬件/集群假设；营销性能数字不得直接当产能或需求。"
-
-[[sources]]
-id = "datacenter-engineering"
-title = "数据中心与加速集群工程文档（厂商官方规格）"
-url = "https://www.nvidia.com/en-us/data-center/"
-purpose = "核对加速卡、片间互联、集群网络、机柜功率密度、供配电与散热方案的官方规格"
-kind = "vendor_docs"
-expert_types = ["technical"]
-specialties = ["system", "interconnect", "thermal_power", "utility", "cloud"]
-notes = "区分单卡/单机规格与集群实测，理论峰值不等于有效吞吐；厂商文档需与披露、原始规格交叉核对。"

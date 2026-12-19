@@ -82,6 +82,15 @@ MCP 凭证的 `principal` 即运行期 `actor_id`，还必须在当前环境 `wo
 - 全局 `experts/` 不含领域事实；领域战术与检索来源在 `domains/<domain>/playbooks/`、`sources.toml`（可缺省回退全局）。
 - 改口径或领域包时同步 `docs/COLLAB.md`、[docs/DOMAIN.md](docs/DOMAIN.md)、[docs/EXPERTS.md](docs/EXPERTS.md)、`domains/<domain>/` 与测试；改专家类型时同步 `experts/` 与版本钉住。
 
+### 新增角色/专长先判层级
+
+按 [docs/EXPERTS.md](docs/EXPERTS.md)「新增不同类角色」先定层级，只改该层允许的文件：
+
+- **领域角色/方向**（如 `technical` 的大模型+算力方向）：只扩 `domains/<domain>/playbooks/<type>.md` 角色内容；不改 `experts/`、领域 `enums/responsibilities/framework/pack/sources`、文档/skill/测试/代码。
+- **领域专长**（`specialties`/`layer`）：只改领域包词表、职责、标签与对应文档/测试；不动全局 `experts/` 与 registry 版本。
+- **全局专家类型/席位**：才新增 `experts/<type>/profile.toml` + `playbook.md`，登记 `registry.toml` 并升 `version`，同步所有领域职责 pin/槽位与文档/测试。
+- **运行期 actor 指派**：只改数据根 `work/actors.json`（`ic.desk actors`），不入 git。
+
 ### 开发与交付闭环
 
 主 worktree 保持 `main` 且干净，只用于同步已合入代码与执行本地 `make cd`；**不在主 worktree 直接开发**。

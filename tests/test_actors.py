@@ -284,13 +284,6 @@ class DomainAssets(unittest.TestCase):
         self.assertIn("skhynix-ir", memory_sources)
         self.assertNotIn("tsmc-ir", memory_sources)
         self.assertIn("tsmc-ir", {s["id"] for s in domain.sources_for("research", "memory")})
-        model_sources = {s["id"] for s in domain.sources_for("technical", "model")}
-        self.assertIn("model-technical-reports", model_sources)
-        dc_sources = {s["id"] for s in domain.sources_for("technical", "system")}
-        self.assertIn("datacenter-engineering", dc_sources)
-        technical_playbook = (config.DOMAIN_DIR / "playbooks" / "technical.md").read_text(
-            encoding="utf-8")
-        self.assertIn("## 大模型+算力方向", technical_playbook)
 
         m = desk.agent_manifest()
         self.assertIn("actor_control_plane", m)
